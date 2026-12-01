@@ -165,6 +165,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
      * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
      * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
      */
     signTransaction(tx: EvmErc4337Transaction, config?: Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>): Promise<UserOperationV7>;
@@ -175,6 +176,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @returns {Promise<TransactionResult>} - The transaction's result.
      * @throws {ProviderRequiredError} - If the wallet is not connected to a provider.
      * @throws {ValueError} - If trying to approve usdts on ethereum with allowance not equal to zero (due to the usdt allowance reset requirement).
+     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
      */
     approve(options: EvmErc4337ApproveOptions): Promise<TransactionResult>;
@@ -185,8 +187,6 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * same transaction and paymaster configuration reuses the cached operation — skipping the
      * gas-estimation and paymaster round-trips — after a lightweight on-chain nonce check, re-quoting
      * only if the nonce has moved.
-     * In token-paymaster mode with `transactionMaxFee` set, `sendTransaction` and `signTransaction` build a new
-     * operation instead, so that the paymaster approval is that maximum fee.
      *
      * In a batched call (`tx` passed as `[tx1, tx2, ...]`), only the gas overrides on `tx1` are
      * honored — a UserOperation has a single set of gas fields regardless of how many calls it batches.
@@ -197,6 +197,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
      * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
      * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      */
     quoteSendTransaction(tx: EvmErc4337Transaction | EvmErc4337Transaction[] | UserOperationV7, config?: Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>): Promise<Omit<TransactionResult, "hash">>;
     /**
@@ -216,6 +217,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
      * @throws {ValueError} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
      */
     sendTransaction(tx: EvmErc4337Transaction | EvmErc4337Transaction[] | UserOperationV7, config?: Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>): Promise<TransactionResult>;
@@ -233,6 +235,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transfer's cost surpasses the transfer max. fee option.
      * @throws {ValueError} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
      * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+     * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
      */
     transfer(options: EvmErc4337TransferOptions, config?: Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>): Promise<TransferResult>;

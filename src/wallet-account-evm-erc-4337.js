@@ -337,6 +337,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
    */
   async signTransaction (tx, config) {
@@ -350,10 +351,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
 
     await this._checkPinnedSafe()
 
-    const prepared = await this._prepareForSend(tx, [tx], mergedConfig, {
-      maxFee: mergedConfig.transactionMaxFee,
-      maxFeeMessage: 'Exceeded maximum fee cost for transaction operation.'
-    })
+    const prepared = await this._prepareForSend(tx, [tx], mergedConfig)
 
     const fee = prepared.fee
 
@@ -376,6 +374,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @returns {Promise<TransactionResult>} - The transaction's result.
    * @throws {ProviderRequiredError} - If the wallet is not connected to a provider.
    * @throws {ValueError} - If trying to approve usdts on ethereum with allowance not equal to zero (due to the usdt allowance reset requirement).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
    */
   async approve (options) {
@@ -419,8 +418,6 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * same transaction and paymaster configuration reuses the cached operation — skipping the
    * gas-estimation and paymaster round-trips — after a lightweight on-chain nonce check, re-quoting
    * only if the nonce has moved.
-   * In token-paymaster mode with `transactionMaxFee` set, `sendTransaction` and `signTransaction` build a new
-   * operation instead, so that the paymaster approval is that maximum fee.
    *
    * In a batched call (`tx` passed as `[tx1, tx2, ...]`), only the gas overrides on `tx1` are
    * honored — a UserOperation has a single set of gas fields regardless of how many calls it batches.
@@ -435,6 +432,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async quoteSendTransaction (tx, config) {
     const mergedConfig = { ...this._config, ...config }
@@ -490,6 +488,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
    * @throws {ValueError} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
    */
   async sendTransaction (tx, config) {
@@ -512,10 +511,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     }
 
     const txs = [tx].flat()
-    const prepared = await this._prepareForSend(tx, txs, mergedConfig, {
-      maxFee: mergedConfig.transactionMaxFee,
-      maxFeeMessage: 'Exceeded maximum fee cost for transaction operation.'
-    })
+    const prepared = await this._prepareForSend(tx, txs, mergedConfig)
 
     const { isSponsored, transactionMaxFee } = mergedConfig
     if (!isSponsored && transactionMaxFee !== undefined && prepared.fee > transactionMaxFee) {
@@ -540,6 +536,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transfer's cost surpasses the transfer max. fee option.
    * @throws {ValueError} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
    */
   async transfer (options, config) {
@@ -558,10 +555,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     const tx = await WalletAccountReadOnlyEvmErc4337._getTransferTransaction(options)
 
     const txs = [tx]
-    const prepared = await this._prepareForSend(tx, txs, mergedConfig, {
-      maxFee: transferMaxFee,
-      maxFeeMessage: 'Exceeded maximum fee cost for transfer operation.'
-    })
+    const prepared = await this._prepareForSend(tx, txs, mergedConfig)
 
     if (!isSponsored && transferMaxFee !== undefined && prepared.fee > transferMaxFee) {
       throw new MaximumFeeExceededError('Exceeded maximum fee cost for transfer operation.')
@@ -676,11 +670,10 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
   }
 
   /** @private */
-  async _prepareForSend (tx, txs, config, { maxFee, maxFeeMessage }) {
+  async _prepareForSend (tx, txs, config) {
     const nonce = await this._resolveNonce(config)
-    const approveAmount = WalletAccountReadOnlyEvmErc4337._paymasterApproveAmount(config, maxFee)
 
-    if (nonce === undefined && approveAmount === undefined) {
+    if (nonce === undefined) {
       const cached = this._consumeCachedQuote(tx, config)
       if (cached?.userOp) {
         const onChainNonce = await fetchAccountNonce(this._eip1193Provider, cached.smartAccount.entrypointAddress, cached.smartAccount.accountAddress)
@@ -690,11 +683,11 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       }
     }
 
-    return await this._buildAtNonce(txs, nonce, config, { approveAmount, maxFeeMessage })
+    return await this._buildAtNonce(txs, nonce, config)
   }
 
   /** @private */
-  async _buildAtNonce (txs, nonce, config, { approveAmount, maxFeeMessage } = {}) {
+  async _buildAtNonce (txs, nonce, config) {
     const calls = WalletAccountReadOnlyEvmErc4337._toMetaTransactions(txs)
     const txOverrides = {
       ...WalletAccountReadOnlyEvmErc4337._extractGasOverrides(txs[0]),
@@ -703,11 +696,8 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
 
     let userOp, smartAccount, chainId, tokenQuote
     try {
-      ;({ userOp, smartAccount, chainId, tokenQuote } = await this._buildUserOperation(calls, config, txOverrides, approveAmount))
+      ;({ userOp, smartAccount, chainId, tokenQuote } = await this._buildUserOperation(calls, config, txOverrides))
     } catch (err) {
-      if (WalletAccountReadOnlyEvmErc4337._isApproveBelowCostError(err)) {
-        throw new MaximumFeeExceededError(maxFeeMessage, { cause: err })
-      }
       if (WalletAccountReadOnlyEvmErc4337._isAA50Error(err)) {
         throw new TransactionError('Not enough funds on the safe account to repay the paymaster.', {
           reason: TransactionErrorReason.INSUFFICIENT_BALANCE,

@@ -494,7 +494,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(createUserOperationMock).not.toHaveBeenCalled()
       })
 
-      test('should return the fee in paymaster token base units with the tolerance applied', async () => {
+      test('should return the fee in paymaster token base units with the tolerance applied and approve that fee to the paymaster', async () => {
         createPaymasterUserOperationMock.mockResolvedValue({
           userOperation: { ...DUMMY_USER_OP },
           tokenQuote: { tokenCost: 500_000n }
@@ -510,7 +510,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { ...DUMMY_USER_OP },
           new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
           { token: TOKEN_ADDRESS },
-          { entrypoint: actualAk.ENTRYPOINT_V7 }
+          { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
         )
         expect(createPaymasterUserOperationMock).toHaveBeenCalledTimes(1)
       })
@@ -570,7 +570,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { ...DUMMY_USER_OP },
           new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
           { token: TOKEN_ADDRESS },
-          { entrypoint: actualAk.ENTRYPOINT_V7, callGasLimit: 111_111n }
+          { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20, callGasLimit: 111_111n }
         )
       })
 
@@ -744,7 +744,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { ...DUMMY_USER_OP },
           new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, { headers: BUNDLER_HEADERS }),
           { token: TOKEN_ADDRESS },
-          { entrypoint: actualAk.ENTRYPOINT_V7 }
+          { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
         )
       })
 

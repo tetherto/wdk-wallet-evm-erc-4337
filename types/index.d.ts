@@ -2,6 +2,7 @@ export { default } from "./src/wallet-manager-evm-erc-4337.js";
 export { default as WalletAccountReadOnlyEvmErc4337 } from "./src/wallet-account-read-only-evm-erc-4337.js";
 export { default as WalletAccountEvmErc4337 } from "./src/wallet-account-evm-erc-4337.js";
 export { ConfigurationError } from "./src/errors.js";
+export { AbstractionKitError } from "abstractionkit";
 export type UserOperationReceipt = import("./src/wallet-account-read-only-evm-erc-4337.js").UserOperationReceipt;
 export type BuiltUserOperation = import("./src/wallet-account-read-only-evm-erc-4337.js").BuiltUserOperation;
 export type EvmErc4337TransactionDetails = import("./src/wallet-account-read-only-evm-erc-4337.js").EvmErc4337TransactionDetails;

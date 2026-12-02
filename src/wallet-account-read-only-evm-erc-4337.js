@@ -164,7 +164,7 @@ export const FEE_TOLERANCE_COEFFICIENT = 120n
  * @property {string} paymasterUrl - The url of the paymaster service.
  * @property {Record<string, string>} [paymasterHeaders] - Optional HTTP headers sent on every request to the paymaster (e.g. `{ Authorization: 'Bearer <key>' }`). Use for paymasters that require authentication.
  * @property {string} paymasterAddress - The address of the paymaster smart contract.
- * @property {Object} paymasterToken - The paymaster token configuration.
+ * @property {Object} paymasterToken - The paymaster token configuration. An operation that approves the paymaster approves exactly its fee in this token.
  * @property {string} paymasterToken.address - The address of the paymaster token.
  * @property {number | bigint} [transferMaxFee] - The maximum fee amount for transfer operations.
  * @property {number | bigint} [transactionMaxFee] - The maximum fee amount for sendTransaction and signTransaction operations.
@@ -432,6 +432,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
    */
   async quoteSendTransaction (tx, config) {
@@ -466,6 +467,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
    */
   async quoteTransfer (options, config) {
@@ -1020,6 +1022,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {EvmErc4337GasOverrides & Nonce} [txOverrides] - Optional UserOperationV7 gas overrides extracted from the input transaction(s), plus an optional explicit lane `nonce`.
    * @returns {Promise<BuiltUserOperation>} The built operation, signing context, and (in token mode) the paymaster quote.
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async _buildUserOperation (calls, config, txOverrides = {}) {
     const chainId = await this._getChainId()
@@ -1116,6 +1119,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {Omit<EvmErc4337WalletConfig, 'transferMaxFee' | 'transactionMaxFee'>} config - The wallet configuration to use for the build.
    * @returns {Promise<BuiltUserOperation & Omit<TransactionResult, 'hash'>>} The built operation plus its raw fee (no tolerance buffer applied).
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
+   * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async _getUserOperationGasCost (txs, config) {
     const calls = WalletAccountReadOnlyEvmErc4337._toMetaTransactions(txs)
@@ -1183,6 +1187,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
     if (txOverrides.callGasLimit !== undefined) paymasterOverrides.callGasLimit = txOverrides.callGasLimit
     if (txOverrides.verificationGasLimit !== undefined) paymasterOverrides.verificationGasLimit = txOverrides.verificationGasLimit
     if (txOverrides.preVerificationGas !== undefined) paymasterOverrides.preVerificationGas = txOverrides.preVerificationGas
+    if (mode === PaymasterMode.TOKEN) paymasterOverrides.approveAmountPercentageMultiplier = Number(FEE_TOLERANCE_COEFFICIENT - 100n)
 
     const bundlerRpc = WalletAccountReadOnlyEvmErc4337._rpcTarget(config.bundlerUrl, config.bundlerHeaders)
     const result = await erc7677.createPaymasterUserOperation(

@@ -653,7 +653,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(createUserOperationMock).not.toHaveBeenCalled()
       })
 
-      test('should return the fee in paymaster token base units with the tolerance applied', async () => {
+      test('should return the fee in paymaster token base units with the tolerance applied and approve that fee to the paymaster', async () => {
         createPaymasterUserOperationMock.mockResolvedValue({
           userOperation: { ...DUMMY_USER_OP },
           tokenQuote: { tokenCost: 500_000n }
@@ -670,7 +670,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { ...DUMMY_USER_OP },
           new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
           { token: USDT_MAINNET_ADDRESS },
-          { entrypoint: actualAk.ENTRYPOINT_V7 }
+          { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
         )
         expect(createPaymasterUserOperationMock).toHaveBeenCalledTimes(1)
       })
@@ -830,6 +830,68 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         expect(hash).toBe(DUMMY_USER_OP_HASH)
         expect(fee).toBe(600_000n)
+      })
+
+      test('should reuse the quoted operation, which requests an approval of the token cost plus 20%', async () => {
+        signUserOperationWithSignersMock.mockResolvedValue(DUMMY_OP_SIGNATURE)
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        await pmAccount.quoteSendTransaction(TRANSACTION)
+        const { hash, fee } = await pmAccount.sendTransaction(TRANSACTION)
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(600_000n)
+        expect(createPaymasterUserOperationMock).toHaveBeenCalledTimes(1)
+        expect(createPaymasterUserOperationMock).toHaveBeenCalledWith(
+          SafeAccountMock.mock.results[0].value,
+          { ...DUMMY_USER_OP },
+          new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
+          { token: USDT_MAINNET_ADDRESS },
+          { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
+        )
+        expect(sendUserOperationMock).toHaveBeenCalledWith(
+          { ...DUMMY_USER_OP, signature: DUMMY_OP_SIGNATURE },
+          actualAk.ENTRYPOINT_V7
+        )
+      })
+
+      test("should throw if the paymaster's final response raises the token cost above the approved fee", async () => {
+        const paymasterError = new actualAk.AbstractionKitError(
+          'PAYMASTER_ERROR',
+          'the token paymaster approval (600000) is below the token cost of the finished UserOperation (650000).',
+          { context: { approveAmount: '600000', tokenCost: '650000', quotedTokenCost: '500000' } }
+        )
+        createPaymasterUserOperationMock.mockRejectedValue(paymasterError)
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        await expect(pmAccount.sendTransaction(TRANSACTION)).rejects.toBe(paymasterError)
+
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('should not set a paymaster approval when a call is sponsored', async () => {
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        const { hash, fee } = await pmAccount.sendTransaction(TRANSACTION, { isSponsored: true, sponsorshipPolicyId: 'dummy-policy' })
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(0n)
+        expect(createPaymasterUserOperationMock).toHaveBeenCalledWith(
+          SafeAccountMock.mock.results[0].value,
+          { ...DUMMY_USER_OP },
+          new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
+          { sponsorshipPolicyId: 'dummy-policy' },
+          { entrypoint: actualAk.ENTRYPOINT_V7 }
+        )
       })
 
       test('should send a batch of transactions in a single user operation', async () => {
@@ -1146,6 +1208,30 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         expect(hash).toBe(DUMMY_USER_OP_HASH)
         expect(fee).toBe(600_000n)
+      })
+
+      test('should reuse the quoted transfer, which requests an approval of the token cost plus 20%', async () => {
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        await pmAccount.quoteTransfer(TRANSFER)
+        const { hash, fee } = await pmAccount.transfer(TRANSFER)
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(600_000n)
+        expect(createPaymasterUserOperationMock).toHaveBeenCalledTimes(1)
+        expect(createPaymasterUserOperationMock).toHaveBeenCalledWith(
+          SafeAccountMock.mock.results[0].value,
+          { ...DUMMY_USER_OP },
+          new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
+          { token: USDT_MAINNET_ADDRESS },
+          { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
+        )
       })
 
       test('should re-validate the merged config when a per-call override is provided', async () => {

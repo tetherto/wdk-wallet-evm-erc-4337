@@ -870,6 +870,22 @@ describe('@wdk/wallet-evm-erc-4337', () => {
     expect(balance1After).toBe(balance1Before + ethers.parseEther('1'))
   }, TIMEOUT)
 
+  test('should approve exactly the quoted fee to the paymaster', async () => {
+    const account0 = await wallet.getAccount(0)
+
+    const TRANSACTION = {
+      to: '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd',
+      value: 0
+    }
+
+    const { fee } = await account0.quoteSendTransaction(TRANSACTION)
+    const signedUserOp = await account0.signTransaction(TRANSACTION)
+
+    const approveCall = new ethers.Interface(['function approve(address spender, uint256 amount)'])
+      .encodeFunctionData('approve', [paymasterAddress, fee])
+    expect(signedUserOp.callData.toLowerCase()).toContain(approveCall.slice(2).toLowerCase())
+  }, TIMEOUT)
+
   test('should quote and send an already-signed user operation directly', async () => {
     const account0 = await wallet.getAccountByPath("0'/0/0")
     const account1 = await wallet.getAccountByPath("0'/0/1")

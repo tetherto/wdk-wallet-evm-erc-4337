@@ -64,3 +64,5 @@ export { default as WalletAccountReadOnlyEvmErc4337 } from './src/wallet-account
 export { default as WalletAccountEvmErc4337 } from './src/wallet-account-evm-erc-4337.js'
 
 export { ConfigurationError } from './src/errors.js'
+
+export { AbstractionKitError } from 'abstractionkit'

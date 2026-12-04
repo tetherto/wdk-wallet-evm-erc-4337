@@ -435,6 +435,10 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async quoteSendTransaction (tx, config) {
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to quote send transaction operations.')
+    }
+
     const mergedConfig = { ...this._config, ...config }
 
     if (config) {
@@ -494,6 +498,10 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
   async sendTransaction (tx, config) {
     this._guardDisposed()
 
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to send transactions.')
+    }
+
     const mergedConfig = { ...this._config, ...config }
 
     if (config) {
@@ -541,6 +549,10 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    */
   async transfer (options, config) {
     this._guardDisposed()
+
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to transfer tokens.')
+    }
 
     const mergedConfig = { ...this._config, ...config }
 

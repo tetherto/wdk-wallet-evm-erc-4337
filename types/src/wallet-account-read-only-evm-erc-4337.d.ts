@@ -82,7 +82,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @protected
      * @type {Eip1193Provider}
      */
-    protected _eip1193Provider: Eip1193Provider;
+    protected _eip1193Provider: Eip1193Provider | undefined;
     /**
      * Cached AbstractionKit bundler.
      *
@@ -353,9 +353,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @protected
      * @param {Provider} provider - The shared ethers provider built from `config`.
      * @param {Omit<EvmErc4337WalletConfig, 'transferMaxFee'>} config - The configuration object.
-     * @returns {Eip1193Provider} The EIP-1193 provider that reuses the given connection.
+     * @returns {Eip1193Provider | undefined} The EIP-1193 provider that reuses the given connection, or
+     *   undefined if the account is not connected to a provider.
      */
-    protected static _buildEip1193Provider (provider: Provider, config: Omit<EvmErc4337WalletConfig, "transferMaxFee" | "transactionMaxFee">): Eip1193Provider
+    protected static _buildEip1193Provider (provider: Provider, config: Omit<EvmErc4337WalletConfig, "transferMaxFee" | "transactionMaxFee">): Eip1193Provider | undefined
     /**
      * Builds the single shared ethers provider from the configuration, reusing an already-built
      * provider as-is and delegating construction to wdk-wallet-evm.

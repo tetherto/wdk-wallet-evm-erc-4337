@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, hashMessage } from 'ethers'
-import { NoSuchElementError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError, WdkError } from '@tetherto/wdk-wallet'
+import { NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError, WdkError } from '@tetherto/wdk-wallet'
 
 const actualWalletEvm = await import('@tetherto/wdk-wallet-evm')
 const actualAk = await import('abstractionkit')
@@ -1160,5 +1160,30 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         })
       })
     })
+
+    describe('without a provider', () => {
+      const NO_PROVIDER_CONFIG = { ...SPONSORED_CONFIG, provider: undefined }
+
+      let accountWithoutProvider
+
+      beforeEach(() => {
+        accountWithoutProvider = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, NO_PROVIDER_CONFIG)
+      })
+
+      test('should successfully initialize a read-only account at the predicted safe address', async () => {
+        expect(await accountWithoutProvider.getAddress()).toBe(SAFE_ADDRESS)
+      })
+
+      test('should throw a provider required error when quoting a transaction', async () => {
+        await expect(accountWithoutProvider.quoteSendTransaction({ to: SAFE_ADDRESS, value: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to quote send transaction operations.'))
+      })
+
+      test('should throw a provider required error when quoting a transfer', async () => {
+        await expect(accountWithoutProvider.quoteTransfer({ token: TOKEN_ADDRESS, recipient: SAFE_ADDRESS, amount: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to quote transfer operations.'))
+      })
+    })
+
   })
 })

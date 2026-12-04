@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import * as bip39 from 'bip39'
 import { AbiCoder, Contract, TypedDataEncoder, dataLength, dataSlice, hashMessage, keccak256, toUtf8Bytes } from 'ethers'
-import { DisposalError, InvalidSignerError, MaximumFeeExceededError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
+import { DisposalError, InvalidSignerError, MaximumFeeExceededError, ProviderRequiredError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 import { PrivateKeySignerEvm, SeedSignerEvm } from '@tetherto/wdk-wallet-evm/signers'
 
 const actualWalletEvm = await import('@tetherto/wdk-wallet-evm')
@@ -1464,5 +1464,50 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         await expect(disposableAccount.transfer({ token: ACCOUNT.address, recipient: ACCOUNT.address, amount: 1 })).rejects.toThrow(DisposalError)
       })
     })
+
+    describe('without a provider', () => {
+      const NO_PROVIDER_CONFIG = { ...SPONSORED_CONFIG, provider: undefined }
+
+      let accountWithoutProvider
+
+      beforeEach(() => {
+        accountWithoutProvider = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", NO_PROVIDER_CONFIG)
+      })
+
+      afterEach(() => {
+        accountWithoutProvider.dispose()
+      })
+
+      test('should successfully initialize an account', () => {
+        expect(accountWithoutProvider.path).toBe(ACCOUNT.path)
+        expect(toHex(accountWithoutProvider.keyPair.publicKey)).toBe(ACCOUNT.keyPair.publicKey)
+      })
+
+      test('should throw a provider required error when quoting a transaction', async () => {
+        await expect(accountWithoutProvider.quoteSendTransaction({ to: ACCOUNT.address, value: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to quote send transaction operations.'))
+      })
+
+      test('should throw a provider required error when sending a transaction', async () => {
+        await expect(accountWithoutProvider.sendTransaction({ to: ACCOUNT.address, value: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to send transactions.'))
+      })
+
+      test('should throw a provider required error when quoting a transfer', async () => {
+        await expect(accountWithoutProvider.quoteTransfer({ token: USDT_MAINNET_ADDRESS, recipient: ACCOUNT.address, amount: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to quote transfer operations.'))
+      })
+
+      test('should throw a provider required error when transferring tokens', async () => {
+        await expect(accountWithoutProvider.transfer({ token: USDT_MAINNET_ADDRESS, recipient: ACCOUNT.address, amount: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to transfer tokens.'))
+      })
+
+      test('should throw a provider required error when approving funds', async () => {
+        await expect(accountWithoutProvider.approve({ token: USDT_MAINNET_ADDRESS, spender: ACCOUNT.address, amount: 1 }))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to approve funds.'))
+      })
+    })
+
   })
 })

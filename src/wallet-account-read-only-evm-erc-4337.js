@@ -16,7 +16,7 @@
 
 import { AbiCoder, Contract, TypedDataEncoder, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
 
-import { WalletAccountReadOnly, NoSuchElementError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
+import { WalletAccountReadOnly, NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 
 import { WalletAccountReadOnlyEvm } from '@tetherto/wdk-wallet-evm'
 
@@ -282,7 +282,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * once and backed by the same underlying connection as {@link _provider}.
      *
      * @protected
-     * @type {Eip1193Provider}
+     * @type {Eip1193Provider | undefined}
      */
     this._eip1193Provider = WalletAccountReadOnlyEvmErc4337._buildEip1193Provider(this._provider, this._config)
 
@@ -436,6 +436,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
    */
   async quoteSendTransaction (tx, config) {
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to quote send transaction operations.')
+    }
+
     const mergedConfig = { ...this._config, ...config }
 
     if (config) {
@@ -471,6 +475,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
    */
   async quoteTransfer (options, config) {
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to quote transfer operations.')
+    }
+
     const tx = await WalletAccountReadOnlyEvmErc4337._getTransferTransaction(options)
 
     return await this.quoteSendTransaction(tx, config)
@@ -930,11 +938,16 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @protected
    * @param {Provider} provider - The shared ethers provider built from `config`.
    * @param {Omit<EvmErc4337WalletConfig, 'transferMaxFee' | 'transactionMaxFee'>} config - The configuration object.
-   * @returns {Eip1193Provider} The EIP-1193 provider that reuses the given connection.
+   * @returns {Eip1193Provider | undefined} The EIP-1193 provider that reuses the given connection, or
+   *   undefined if the account is not connected to a provider.
    */
   static _buildEip1193Provider (provider, config) {
     const { provider: configured } = config
     const source = configured && typeof configured.request === 'function' ? configured : provider
+
+    if (!source) {
+      return undefined
+    }
 
     return WalletAccountReadOnlyEvmErc4337._asEip1193(source)
   }

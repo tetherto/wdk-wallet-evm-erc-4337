@@ -226,6 +226,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @param {string} signature - The signature to verify.
      * @throws {UnsupportedOperationError} If the account was created from a safe address whose safe is not deployed.
      * @returns {Promise<boolean>} True if the signature is valid.
+     * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      */
     verify(message: string, signature: string): Promise<boolean>;
     /**
@@ -239,6 +240,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @param {string} signature - The signature to verify.
      * @throws {UnsupportedOperationError} If the account was created from a safe address whose safe is not deployed.
      * @returns {Promise<boolean>} True if the signature is valid.
+     * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      */
     verifyTypedData(typedData: TypedData, signature: string): Promise<boolean>;
     /**

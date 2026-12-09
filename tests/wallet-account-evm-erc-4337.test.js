@@ -1507,6 +1507,32 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         await expect(accountWithoutProvider.approve({ token: USDT_MAINNET_ADDRESS, spender: ACCOUNT.address, amount: 1 }))
           .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to approve funds.'))
       })
+
+      const NO_PROVIDER_TYPED_DATA = {
+        domain: { name: 'TestApp', version: '1', chainId: 1, verifyingContract: '0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC' },
+        types: { Mail: [{ name: 'contents', type: 'string' }] },
+        message: { contents: 'Hello, Bob!' }
+      }
+
+      test('should throw a provider required error when signing a message', async () => {
+        await expect(accountWithoutProvider.sign('Hello, world!'))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to sign messages.'))
+      })
+
+      test('should throw a provider required error when signing typed data', async () => {
+        await expect(accountWithoutProvider.signTypedData(NO_PROVIDER_TYPED_DATA))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to sign typed data.'))
+      })
+
+      test('should throw a provider required error when verifying a message', async () => {
+        await expect(accountWithoutProvider.verify('Hello, world!', '0x' + '11'.repeat(65)))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to verify messages.'))
+      })
+
+      test('should throw a provider required error when verifying typed data', async () => {
+        await expect(accountWithoutProvider.verifyTypedData(NO_PROVIDER_TYPED_DATA, '0x' + '11'.repeat(65)))
+          .rejects.toThrow(new ProviderRequiredError('The wallet must be connected to a provider to verify typed data.'))
+      })
     })
 
   })

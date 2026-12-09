@@ -80,9 +80,9 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * (Safe4337Pack) requires the EIP-1193 interface. Reuses the same underlying connection.
      *
      * @protected
-     * @type {Eip1193Provider}
+     * @type {Eip1193Provider | null}
      */
-    protected _eip1193Provider: Eip1193Provider;
+    protected _eip1193Provider: Eip1193Provider | null;
     /**
      * Cached AbstractionKit bundler.
      *
@@ -148,6 +148,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
+     * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      */
     quoteSendTransaction(tx: EvmErc4337Transaction | EvmErc4337Transaction[], config?: Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>): Promise<Omit<TransactionResult, "hash">>;
     /**
@@ -164,6 +165,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
      * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
      * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
+     * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      */
     quoteTransfer(options: EvmErc4337TransferOptions, config?: Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>): Promise<Omit<TransferResult, "hash">>;
     /**
@@ -353,9 +355,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * @protected
      * @param {Provider} provider - The shared ethers provider built from `config`.
      * @param {Omit<EvmErc4337WalletConfig, 'transferMaxFee'>} config - The configuration object.
-     * @returns {Eip1193Provider} The EIP-1193 provider that reuses the given connection.
+     * @returns {Eip1193Provider | null} The EIP-1193 provider that reuses the given connection, or
+     *   null if the account is not connected to a provider.
      */
-    protected static _buildEip1193Provider (provider: Provider, config: Omit<EvmErc4337WalletConfig, "transferMaxFee" | "transactionMaxFee">): Eip1193Provider
+    protected static _buildEip1193Provider (provider: Provider, config: Omit<EvmErc4337WalletConfig, "transferMaxFee" | "transactionMaxFee">): Eip1193Provider | null
     /**
      * Builds the single shared ethers provider from the configuration, reusing an already-built
      * provider as-is and delegating construction to wdk-wallet-evm.

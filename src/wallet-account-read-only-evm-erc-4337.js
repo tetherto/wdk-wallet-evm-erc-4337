@@ -282,7 +282,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      * once and backed by the same underlying connection as {@link _provider}.
      *
      * @protected
-     * @type {Eip1193Provider | undefined}
+     * @type {Eip1193Provider | null}
      */
     this._eip1193Provider = WalletAccountReadOnlyEvmErc4337._buildEip1193Provider(this._provider, this._config)
 
@@ -434,6 +434,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async quoteSendTransaction (tx, config) {
     if (!this._provider) {
@@ -473,6 +474,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async quoteTransfer (options, config) {
     if (!this._provider) {
@@ -938,15 +940,15 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @protected
    * @param {Provider} provider - The shared ethers provider built from `config`.
    * @param {Omit<EvmErc4337WalletConfig, 'transferMaxFee' | 'transactionMaxFee'>} config - The configuration object.
-   * @returns {Eip1193Provider | undefined} The EIP-1193 provider that reuses the given connection, or
-   *   undefined if the account is not connected to a provider.
+   * @returns {Eip1193Provider | null} The EIP-1193 provider that reuses the given connection, or
+   *   null if the account is not connected to a provider.
    */
   static _buildEip1193Provider (provider, config) {
     const { provider: configured } = config
     const source = configured && typeof configured.request === 'function' ? configured : provider
 
     if (!source) {
-      return undefined
+      return null
     }
 
     return WalletAccountReadOnlyEvmErc4337._asEip1193(source)

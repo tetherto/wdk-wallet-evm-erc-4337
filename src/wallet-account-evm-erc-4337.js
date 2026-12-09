@@ -433,6 +433,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async quoteSendTransaction (tx, config) {
     if (!this._provider) {
@@ -494,6 +495,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async sendTransaction (tx, config) {
     this._guardDisposed()
@@ -546,6 +548,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async transfer (options, config) {
     this._guardDisposed()

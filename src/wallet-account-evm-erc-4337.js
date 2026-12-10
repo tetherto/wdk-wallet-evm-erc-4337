@@ -295,9 +295,14 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @returns {Promise<string>} The message's signature.
    * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async sign (message) {
     this._guardDisposed()
+
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to sign messages.')
+    }
 
     await this._checkPinnedSafe()
 
@@ -315,9 +320,14 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @returns {Promise<string>} The typed data signature.
    * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    */
   async signTypedData ({ domain, types, message }) {
     this._guardDisposed()
+
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to sign typed data.')
+    }
 
     await this._checkPinnedSafe()
 

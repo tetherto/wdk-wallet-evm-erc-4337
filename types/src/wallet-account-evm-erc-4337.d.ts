@@ -137,6 +137,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @returns {Promise<string>} The message's signature.
      * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
      * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
+     * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      */
     sign(message: string): Promise<string>;
     /**
@@ -150,6 +151,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * @returns {Promise<string>} The typed data signature.
      * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
      * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
+     * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      */
     signTypedData({ domain, types, message }: TypedData): Promise<string>;
     /**

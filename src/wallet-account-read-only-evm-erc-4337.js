@@ -605,9 +605,14 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {string} message - The original message.
    * @param {string} signature - The signature to verify.
    * @throws {UnsupportedOperationError} If the account was created from a safe address whose safe is not deployed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    * @returns {Promise<boolean>} True if the signature is valid.
    */
   async verify (message, signature) {
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to verify messages.')
+    }
+
     return await this._verifySafeMessage(hashMessage(message), signature, 'verify(message, signature)')
   }
 
@@ -621,9 +626,14 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {TypedData} typedData - The typed data to verify.
    * @param {string} signature - The signature to verify.
    * @throws {UnsupportedOperationError} If the account was created from a safe address whose safe is not deployed.
+   * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
    * @returns {Promise<boolean>} True if the signature is valid.
    */
   async verifyTypedData (typedData, signature) {
+    if (!this._provider) {
+      throw new ProviderRequiredError('The wallet must be connected to a provider to verify typed data.')
+    }
+
     const hash = TypedDataEncoder.hash(typedData.domain, typedData.types, typedData.message)
 
     return await this._verifySafeMessage(hash, signature, 'verifyTypedData(typedData, signature)')

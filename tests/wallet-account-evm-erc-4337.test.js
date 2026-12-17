@@ -980,6 +980,36 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         await expect(promise).rejects.toMatchObject({ reason: TransactionErrorReason.INSUFFICIENT_BALANCE, cause: bundlerError })
       })
 
+      test('should attach the user operation hash to an error thrown by the bundler', async () => {
+        const bundlerError = new actualAk.AbstractionKitError('BUNDLER_ERROR', 'bundler unreachable')
+        sendUserOperationMock.mockRejectedValue(bundlerError)
+
+        const promise = account.sendTransaction(TRANSACTION)
+
+        await expect(promise).rejects.toBe(bundlerError)
+        await expect(promise).rejects.toMatchObject({ userOperationHash: expect.stringMatching(/^0x[0-9a-f]{64}$/) })
+      })
+
+      test('should attach the user operation hash to the reframed AA50 error', async () => {
+        const bundlerError = new actualAk.AbstractionKitError('BUNDLER_ERROR', 'AA50: paymaster deposit too low')
+        sendUserOperationMock.mockRejectedValue(bundlerError)
+
+        await expect(account.sendTransaction(TRANSACTION)).rejects.toMatchObject({
+          reason: TransactionErrorReason.INSUFFICIENT_BALANCE,
+          userOperationHash: expect.stringMatching(/^0x[0-9a-f]{64}$/)
+        })
+      })
+
+      test('should not attach a user operation hash when the operation fails before it is signed', async () => {
+        const paymasterError = new actualAk.AbstractionKitError('SIMULATE_PAYMASTER_VALIDATION', 'paymaster rejected the operation')
+        createPaymasterUserOperationMock.mockRejectedValue(paymasterError)
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        await expect(pmAccount.sendTransaction(TRANSACTION)).rejects.toBe(paymasterError)
+        expect(paymasterError.userOperationHash).toBeUndefined()
+      })
+
       test('should reframe AA50 errors surfaced while building the user operation', async () => {
         const paymasterError = new actualAk.AbstractionKitError('SIMULATE_PAYMASTER_VALIDATION', 'AA50: paymaster deposit too low')
         createPaymasterUserOperationMock.mockRejectedValue(paymasterError)

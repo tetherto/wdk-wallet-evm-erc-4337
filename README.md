@@ -175,6 +175,20 @@ Both options can also be set at construction (`new WalletManagerEvmErc4337(seed,
 - `parallel: true` mints a **new** EntryPoint nonce slot per send (a one-time gas cost per lane; permanent state). For repeated parallel workloads, reuse a fixed set of lanes with `nonceKey` labels instead of a fresh key every time.
 - A single lane is still **sequential**. Two concurrent sends sharing the same `nonceKey` collide on the sequence: the second is typically still **accepted by the bundler and returns a hash, yet can never mine** — its hash never resolves to a receipt and no error is thrown (a silent phantom hash). To run operations concurrently, give each its **own lane** (`parallel: true`, or distinct `nonceKey`s). If operations must share a lane, either **await each send's receipt before firing the next**, or **batch them into a single UserOperation** by passing an array to `sendTransaction([tx1, tx2, ...])` — batched calls execute atomically, in order, under one nonce.
 
+## Fees
+
+The `fee` returned by `quoteSendTransaction`, `quoteTransfer`, `sendTransaction`, `transfer` and `approve` is not the cost paid. What it holds depends on how gas is paid:
+
+| Mode | `fee` | Unit |
+| --- | --- | --- |
+| Native coins | The quoted maximum gas cost plus a 20% tolerance, an upper bound | wei |
+| Paymaster token | The paymaster's quoted token cost plus a 20% tolerance, an upper bound | Paymaster token base units |
+| Sponsored | `0n`, as the sponsor pays the gas | |
+
+In paymaster token mode, an already signed user operation passed to `quoteSendTransaction` or `sendTransaction` is the exception: its `fee` is computed from the operation's gas fields, so it is in wei.
+
+`transferMaxFee` and `transactionMaxFee` are checked against this value, so do not record or display it as what was paid. Once the user operation is mined, `getTransaction(hash)` returns its actual gas cost (`actualGasCost`, in wei) as `fee`. In paymaster token mode this is not the amount of tokens charged, and in sponsored mode it is what the sponsor paid.
+
 ## Compatibility
 
 - **Ethereum Mainnet** and testnets (Sepolia)

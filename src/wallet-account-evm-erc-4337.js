@@ -44,7 +44,12 @@ import { ConfigurationError } from './errors.js'
 
 /** @typedef {import('@tetherto/wdk-wallet-evm').KeyPair} KeyPair */
 /** @typedef {import('@tetherto/wdk-wallet-evm/signers').ISignerEvm} ISignerEvm */
-/** @typedef {import('@tetherto/wdk-wallet-evm').SignerOptions} SignerOptions */
+/**
+ * The options of a wallet account created from a signer.
+ *
+ * @typedef {Object} SignerOptions
+ * @property {boolean} [shouldWipeSignerOnDisposal] - If true, wipes the signer given at construction on calls to the 'dispose' method.
+ */
 
 /** @typedef {import('@tetherto/wdk-wallet-evm').TransactionResult} TransactionResult */
 /** @typedef {import('@tetherto/wdk-wallet-evm').TransferResult} TransferResult */

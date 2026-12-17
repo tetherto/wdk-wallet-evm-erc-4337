@@ -305,7 +305,15 @@ export type Eip1193Provider = import("ethers").Eip1193Provider;
 export type IWalletAccount<TSignedTransaction> = import("@tetherto/wdk-wallet").IWalletAccount<TSignedTransaction>;
 export type KeyPair = import("@tetherto/wdk-wallet-evm").KeyPair;
 export type ISignerEvm = import("@tetherto/wdk-wallet-evm/signers").ISignerEvm;
-export type SignerOptions = import("@tetherto/wdk-wallet-evm").SignerOptions;
+/**
+ * The options of a wallet account created from a signer.
+ */
+export type SignerOptions = {
+    /**
+     * - If true, wipes the signer given at construction on calls to the 'dispose' method.
+     */
+    shouldWipeSignerOnDisposal?: boolean;
+};
 export type EvmErc4337Transaction = import("./wallet-account-read-only-evm-erc-4337.js").EvmErc4337Transaction;
 export type EvmErc4337GasOverrides = import("./wallet-account-read-only-evm-erc-4337.js").EvmErc4337GasOverrides;
 export type EvmErc4337TransferOptions = import("./wallet-account-read-only-evm-erc-4337.js").EvmErc4337TransferOptions;

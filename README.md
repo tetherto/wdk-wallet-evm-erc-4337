@@ -175,6 +175,10 @@ Both options can also be set at construction (`new WalletManagerEvmErc4337(seed,
 - `parallel: true` mints a **new** EntryPoint nonce slot per send (a one-time gas cost per lane; permanent state). For repeated parallel workloads, reuse a fixed set of lanes with `nonceKey` labels instead of a fresh key every time.
 - A single lane is still **sequential**. Two concurrent sends sharing the same `nonceKey` collide on the sequence: the second is typically still **accepted by the bundler and returns a hash, yet can never mine** — its hash never resolves to a receipt and no error is thrown (a silent phantom hash). To run operations concurrently, give each its **own lane** (`parallel: true`, or distinct `nonceKey`s). If operations must share a lane, either **await each send's receipt before firing the next**, or **batch them into a single UserOperation** by passing an array to `sendTransaction([tx1, tx2, ...])` — batched calls execute atomically, in order, under one nonce.
 
+## Fees
+
+The `fee` returned by `quoteSendTransaction`, `quoteTransfer`, `sendTransaction`, `transfer` and `approve` is an **upper bound**, not the cost paid. It is the quoted maximum gas cost of the user operation multiplied by 1.2 (a 20% tolerance), and it is what `transferMaxFee` and `transactionMaxFee` are checked against. A user operation usually costs less once it is mined, so do not record or display this value as what the user paid. To get the actual cost, wait for the operation and read `fee` from `getTransactionReceipt(hash)`, which comes from the user operation receipt.
+
 ## Compatibility
 
 - **Ethereum Mainnet** and testnets (Sepolia)

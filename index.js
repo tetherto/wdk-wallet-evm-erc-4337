@@ -26,7 +26,7 @@
 /** @typedef {import('@tetherto/wdk-wallet-evm').FeeRates} FeeRates */
 
 /** @typedef {import('@tetherto/wdk-wallet-evm').KeyPair} KeyPair */
-/** @typedef {import('@tetherto/wdk-wallet-evm').SignerOptions} SignerOptions */
+/** @typedef {import('./src/wallet-account-evm-erc-4337.js').SignerOptions} SignerOptions */
 /** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').EvmErc4337Transaction} EvmErc4337Transaction */
 /** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').EvmErc4337GasOverrides} EvmErc4337GasOverrides */
 /** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').EvmErc4337TransferOptions} EvmErc4337TransferOptions */
@@ -51,11 +51,11 @@
 /** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').EvmErc4337WalletSponsorshipPolicyConfig} EvmErc4337WalletSponsorshipPolicyConfig */
 /** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').EvmErc4337WalletNativeCoinsConfig} EvmErc4337WalletNativeCoinsConfig */
 /** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').OnChainIdentifier} OnChainIdentifier */
-/** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').SafeAccountV0_3_0} SafeAccountV0_3_0 */
-/** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').UserOperationV7} UserOperationV7 */
-/** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').TokenQuote} TokenQuote */
-/** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').MetaTransaction} MetaTransaction */
-/** @typedef {import('./src/wallet-account-read-only-evm-erc-4337.js').InitCodeOverrides} InitCodeOverrides */
+/** @typedef {import('abstractionkit').SafeAccountV0_3_0} SafeAccountV0_3_0 */
+/** @typedef {import('abstractionkit').UserOperationV7} UserOperationV7 */
+/** @typedef {import('abstractionkit').TokenQuote} TokenQuote */
+/** @typedef {import('abstractionkit').MetaTransaction} MetaTransaction */
+/** @typedef {import('abstractionkit').InitCodeOverrides} InitCodeOverrides */
 
 export { default } from './src/wallet-manager-evm-erc-4337.js'
 

@@ -21,6 +21,7 @@
   "types": "./types",
   "scripts": {
     "build:types": "tsc",
+    "check:types": "node scripts/check-types.js",
     "lint": "standard",
     "lint:fix": "standard --fix",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --testPathIgnorePatterns=/tests/integration/",

@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: tetherto/oss-actions/node-base@v1
       - run: npm run lint
+      - run: npm run check:types
   test:
     strategy:
       matrix:

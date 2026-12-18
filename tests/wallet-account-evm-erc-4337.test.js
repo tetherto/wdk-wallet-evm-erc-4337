@@ -832,6 +832,36 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(fee).toBe(600_000n)
       })
 
+      test('should keep the transaction max fee configuration when a call passes an undefined one', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 0n
+        })
+
+        const promise = pmAccount.sendTransaction(TRANSACTION, { transactionMaxFee: undefined })
+
+        await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('should keep the paymaster configuration when a call passes an undefined one', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+
+        const { fee } = await pmAccount.quoteSendTransaction(TRANSACTION, { paymasterUrl: undefined })
+
+        expect(fee).toBe(600_000n)
+      })
+
       test('should reuse the quoted operation, which requests an approval of the token cost plus 20%', async () => {
         signUserOperationWithSignersMock.mockResolvedValue(DUMMY_OP_SIGNATURE)
         sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
@@ -1208,6 +1238,23 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         expect(hash).toBe(DUMMY_USER_OP_HASH)
         expect(fee).toBe(600_000n)
+      })
+
+      test('should keep the transfer max fee configuration when a call passes an undefined one', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transferMaxFee: 0n
+        })
+
+        const promise = pmAccount.transfer(TRANSFER, { transferMaxFee: undefined })
+
+        await expect(promise).rejects.toThrow(MaximumFeeExceededError)
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
       })
 
       test('should reuse the quoted transfer, which requests an approval of the token cost plus 20%', async () => {

@@ -353,7 +353,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
   async signTransaction (tx, config) {
     this._guardDisposed()
 
-    const mergedConfig = { ...this._config, ...config }
+    const mergedConfig = this._mergeConfig(config)
 
     if (config) {
       this._validateConfig(mergedConfig)
@@ -450,7 +450,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       throw new ProviderRequiredError('The wallet must be connected to a provider to quote send transaction operations.')
     }
 
-    const mergedConfig = { ...this._config, ...config }
+    const mergedConfig = this._mergeConfig(config)
 
     if (config) {
       this._validateConfig(mergedConfig)
@@ -514,7 +514,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       throw new ProviderRequiredError('The wallet must be connected to a provider to send transactions.')
     }
 
-    const mergedConfig = { ...this._config, ...config }
+    const mergedConfig = this._mergeConfig(config)
 
     if (config) {
       this._validateConfig(mergedConfig)
@@ -567,7 +567,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       throw new ProviderRequiredError('The wallet must be connected to a provider to transfer tokens.')
     }
 
-    const mergedConfig = { ...this._config, ...config }
+    const mergedConfig = this._mergeConfig(config)
 
     if (config) {
       this._validateConfig(mergedConfig)

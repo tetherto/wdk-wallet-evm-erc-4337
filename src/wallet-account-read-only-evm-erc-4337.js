@@ -441,7 +441,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       throw new ProviderRequiredError('The wallet must be connected to a provider to quote send transaction operations.')
     }
 
-    const mergedConfig = { ...this._config, ...config }
+    const mergedConfig = this._mergeConfig(config)
 
     if (config) {
       this._validateConfig(mergedConfig)
@@ -637,6 +637,28 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
     const hash = TypedDataEncoder.hash(typedData.domain, typedData.types, typedData.message)
 
     return await this._verifySafeMessage(hash, signature, 'verifyTypedData(typedData, signature)')
+  }
+
+  /**
+   * Merges a call's configuration over the account's own configuration.
+   *
+   * An option the caller leaves `undefined` keeps the account's value. A plain spread would let it
+   * erase the account's value instead, dropping a limit such as `transferMaxFee` or `isSponsored`.
+   *
+   * @protected
+   * @param {Partial<EvmErc4337WalletConfig>} [config] - The call's configuration overrides.
+   * @returns {object} The merged configuration.
+   */
+  _mergeConfig (config) {
+    const mergedConfig = { ...this._config }
+
+    for (const [key, value] of Object.entries(config ?? {})) {
+      if (value !== undefined) {
+        mergedConfig[key] = value
+      }
+    }
+
+    return mergedConfig
   }
 
   /**

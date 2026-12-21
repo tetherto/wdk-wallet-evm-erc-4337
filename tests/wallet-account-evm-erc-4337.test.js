@@ -86,6 +86,8 @@ const INIT_CODE_OVERRIDES = {
 
 const USDT_MAINNET_ADDRESS = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
 
+const OTHER_PAYMASTER_TOKEN_ADDRESS = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+
 const DUMMY_USER_OP_HASH = '0xabc123def456abc123def456abc123def456abc123def456abc123def456abc1'
 const DUMMY_OP_SIGNATURE = '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef1c'
 
@@ -832,6 +834,56 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(fee).toBe(600_000n)
       })
 
+      test('should keep the account transaction max fee when the call sets it to undefined', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 0n
+        })
+
+        const promise = pmAccount.sendTransaction(TRANSACTION, { transactionMaxFee: undefined })
+
+        await expect(promise).rejects.toThrow(new MaximumFeeExceededError('Exceeded maximum fee cost for transaction operation.'))
+
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('should apply the transaction max fee the call sets instead of the account one', async () => {
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 0n
+        })
+
+        const { hash, fee } = await pmAccount.sendTransaction(TRANSACTION, { transactionMaxFee: 600_000n })
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(600_000n)
+      })
+
+      test('should throw if the call switches the paymaster token without its own transaction max fee', async () => {
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 600_000n
+        })
+
+        const promise = pmAccount.sendTransaction(TRANSACTION, { paymasterToken: { address: OTHER_PAYMASTER_TOKEN_ADDRESS } })
+
+        await expect(promise).rejects.toThrow(new ValueError("The call options change the payment mode or paymaster token, so they must also set 'transactionMaxFee' in the new unit."))
+
+        expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
       test('should reuse the quoted operation, which requests an approval of the token cost plus 20%', async () => {
         signUserOperationWithSignersMock.mockResolvedValue(DUMMY_OP_SIGNATURE)
         sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
@@ -1110,6 +1162,37 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         await expect(promise).rejects.toThrow('Exceeded maximum fee cost for transaction operation.')
       })
 
+      test('should keep the account transaction max fee when the call sets it to undefined', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 0n
+        })
+
+        const promise = pmAccount.signTransaction(TRANSACTION, { transactionMaxFee: undefined })
+
+        await expect(promise).rejects.toThrow(new MaximumFeeExceededError('Exceeded maximum fee cost for transaction operation.'))
+
+        expect(signUserOperationWithSignersMock).not.toHaveBeenCalled()
+      })
+
+      test('should throw if the call switches the paymaster token without its own transaction max fee', async () => {
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 600_000n
+        })
+
+        const promise = pmAccount.signTransaction(TRANSACTION, { paymasterToken: { address: OTHER_PAYMASTER_TOKEN_ADDRESS } })
+
+        await expect(promise).rejects.toThrow(new ValueError("The call options change the payment mode or paymaster token, so they must also set 'transactionMaxFee' in the new unit."))
+
+        expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
+      })
+
       test('should re-validate the merged config when a per-call override is provided', async () => {
         await expect(account.signTransaction(TRANSACTION, { isSponsored: false }))
           .rejects.toThrow('Missing required paymaster token configuration fields: paymasterAddress, paymasterToken.')
@@ -1208,6 +1291,38 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         expect(hash).toBe(DUMMY_USER_OP_HASH)
         expect(fee).toBe(600_000n)
+      })
+
+      test('should keep the account transfer max fee when the call sets it to undefined', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP },
+          tokenQuote: { tokenCost: 500_000n }
+        })
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transferMaxFee: 0n
+        })
+
+        const promise = pmAccount.transfer(TRANSFER, { transferMaxFee: undefined })
+
+        await expect(promise).rejects.toThrow(new MaximumFeeExceededError('Exceeded maximum fee cost for transfer operation.'))
+
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
+      test('should throw if the call switches the paymaster token without its own transfer max fee', async () => {
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          transferMaxFee: 600_000n
+        })
+
+        const promise = pmAccount.transfer(TRANSFER, { paymasterToken: { address: OTHER_PAYMASTER_TOKEN_ADDRESS } })
+
+        await expect(promise).rejects.toThrow(new ValueError("The call options change the payment mode or paymaster token, so they must also set 'transferMaxFee' in the new unit."))
+
+        expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
       })
 
       test('should reuse the quoted transfer, which requests an approval of the token cost plus 20%', async () => {

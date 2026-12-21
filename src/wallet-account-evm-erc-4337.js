@@ -337,7 +337,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
   /**
    * Signs a user operation built from the given transaction.
    *
-   * If the transaction is not sponsored, it also estimates the transaction's costs and checks them against the transaction max. fee option.
+   * If the transaction is not sponsored, it also estimates the transaction's costs and checks them against the transaction max. fee option: the one `config` sets, otherwise the account's.
    *
    * @param {EvmErc4337Transaction} tx - The transaction to include in the user operation.
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
@@ -346,6 +346,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
+   * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another payment mode or paymaster token without setting its own.
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    * @throws {DisposalError} If the account, or the externally supplied signer it uses, has been disposed.
@@ -359,14 +360,15 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       this._validateConfig(mergedConfig)
     }
 
+    const transactionMaxFee = this._getMaxFee(config, 'transactionMaxFee')
+
     await this._checkPinnedSafe()
 
     const prepared = await this._prepareForSend(tx, [tx], mergedConfig)
 
     const fee = prepared.fee
 
-    const { isSponsored, transactionMaxFee } = mergedConfig
-    if (!isSponsored && transactionMaxFee !== undefined && fee > transactionMaxFee) {
+    if (transactionMaxFee !== undefined && fee > transactionMaxFee) {
       throw new MaximumFeeExceededError('Exceeded maximum fee cost for transaction operation.')
     }
 
@@ -488,7 +490,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * In a batched call (`tx` passed as `[tx1, tx2, ...]`), only the gas overrides on `tx1` are
    * honored — a UserOperation has a single set of gas fields regardless of how many calls it batches.
    *
-   * If the transaction is not sponsored, it also estimates the transaction's costs and checks them against the transaction max. fee option.
+   * If the transaction is not sponsored, it also estimates the transaction's costs and checks them against the transaction max. fee option: the one `config` sets, otherwise the account's.
    *
    * An already-signed UserOperation (as returned by `signTransaction`) may also be passed; in that case it is
    * broadcast directly to the bundler, reusing the nonce baked in at sign time. The max-fee check is skipped
@@ -501,6 +503,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transaction's cost surpasses the transaction max. fee option.
+   * @throws {ValueError} If the account configuration sets `transactionMaxFee` and `config` switches to another payment mode or paymaster token without setting its own.
    * @throws {ValueError} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
@@ -530,11 +533,12 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       return { hash, fee }
     }
 
+    const transactionMaxFee = this._getMaxFee(config, 'transactionMaxFee')
+
     const txs = [tx].flat()
     const prepared = await this._prepareForSend(tx, txs, mergedConfig)
 
-    const { isSponsored, transactionMaxFee } = mergedConfig
-    if (!isSponsored && transactionMaxFee !== undefined && prepared.fee > transactionMaxFee) {
+    if (transactionMaxFee !== undefined && prepared.fee > transactionMaxFee) {
       throw new MaximumFeeExceededError('Exceeded maximum fee cost for transaction operation.')
     }
 
@@ -545,7 +549,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
   /**
    * Transfers a token to another address.
    *
-   * If the transaction is not sponsored, it also estimates the transfer's costs and checks them against the transfer max. fee option.
+   * If the transaction is not sponsored, it also estimates the transfer's costs and checks them against the transfer max. fee option: the one `config` sets, otherwise the account's.
    *
    * @param {EvmErc4337TransferOptions} options - The transfer's options, including any UserOperationV7 gas/fee overrides to apply to the underlying transaction.
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
@@ -554,6 +558,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @throws {ConfigurationError} If `safeAddress` is set and the signer cannot operate that safe.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {MaximumFeeExceededError} If the transaction is not sponsored, and the transfer's cost surpasses the transfer max. fee option.
+   * @throws {ValueError} If the account configuration sets `transferMaxFee` and `config` switches to another payment mode or paymaster token without setting its own.
    * @throws {ValueError} If `nonceKey` is a bigint outside the uint192 range (0 to 2^192 - 1).
    * @throws {TransactionError} If the paymaster reports AA50 (the account cannot repay the paymaster).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
@@ -573,7 +578,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
       this._validateConfig(mergedConfig)
     }
 
-    const { isSponsored, transferMaxFee } = mergedConfig
+    const transferMaxFee = this._getMaxFee(config, 'transferMaxFee')
 
     await this._checkPinnedSafe()
 
@@ -582,7 +587,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     const txs = [tx]
     const prepared = await this._prepareForSend(tx, txs, mergedConfig)
 
-    if (!isSponsored && transferMaxFee !== undefined && prepared.fee > transferMaxFee) {
+    if (transferMaxFee !== undefined && prepared.fee > transferMaxFee) {
       throw new MaximumFeeExceededError('Exceeded maximum fee cost for transfer operation.')
     }
 
@@ -791,6 +796,51 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     }
 
     return quote
+  }
+
+  /**
+   * Returns the fee cap that applies to a call: the one the call's options set, otherwise the account's.
+   * A cap set to `undefined` counts as not set, so it never removes the account's cap. A call that pays in
+   * another payment mode or paymaster token than the account must set its own cap, since the account's is in
+   * another unit.
+   *
+   * @private
+   * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - The call's configuration overrides.
+   * @param {'transactionMaxFee' | 'transferMaxFee'} maxFeeOption - The fee cap option.
+   * @returns {number | bigint | undefined} The fee cap, or `undefined` if the call is sponsored or no cap is set.
+   * @throws {ValueError} If the account sets the cap and the call pays in another unit without setting its own.
+   */
+  _getMaxFee (config = {}, maxFeeOption) {
+    const mergedConfig = { ...this._config, ...config }
+
+    const feeUnit = WalletAccountEvmErc4337._getFeeUnit
+
+    if (feeUnit(mergedConfig) === 'sponsored') {
+      return undefined
+    }
+
+    if (feeUnit(mergedConfig) === feeUnit(this._config)) {
+      return config[maxFeeOption] ?? this._config[maxFeeOption]
+    }
+
+    if (config[maxFeeOption] === undefined && this._config[maxFeeOption] !== undefined) {
+      throw new ValueError(`The call options change the payment mode or paymaster token, so they must also set '${maxFeeOption}' in the new unit.`)
+    }
+
+    return config[maxFeeOption]
+  }
+
+  /**
+   * Returns the unit a configuration pays fees in: `'sponsored'`, `'native'`, or the paymaster token.
+   *
+   * @private
+   * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} config - The configuration.
+   * @returns {string} The fee unit.
+   */
+  static _getFeeUnit (config) {
+    const mode = WalletAccountReadOnlyEvmErc4337._resolvePaymasterMode(config)
+
+    return mode === 'token' ? `token:${config.paymasterToken.address.toLowerCase()}` : mode
   }
 
   /** @private */

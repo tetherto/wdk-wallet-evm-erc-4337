@@ -681,6 +681,205 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { isSponsored: false }
         )).rejects.toThrow('Missing required paymaster token configuration fields: paymasterAddress, paymasterToken.')
       })
+
+      test('should return the approved token fee for a signed user operation in token-paymaster mode', async () => {
+        const tokenFee = 600_000n
+        const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+          to: ACCOUNT.address,
+          value: 1n,
+          data: '0x'
+        })
+        const callDataWithApprove = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          baseCallData,
+          USDT_MAINNET_ADDRESS,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          tokenFee
+        )
+        const signedUserOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData: callDataWithApprove + 'ab'.repeat(50), // simulates 50-byte onChainIdentifier suffix
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+        const quoted = await pmAccount.quoteSendTransaction(signedUserOp)
+        expect(quoted.fee).toBe(tokenFee)
+
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+        const sent = await pmAccount.sendTransaction(signedUserOp)
+        expect(sent.hash).toBe(DUMMY_USER_OP_HASH)
+        expect(sent.fee).toBe(tokenFee)
+      })
+
+      test('should return the approved token fee for mainnet USDT two-step zero-reset approval layout', async () => {
+        const tokenFee = 96_000n
+        const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+          to: ACCOUNT.address,
+          value: 1n,
+          data: '0x'
+        })
+        // AbstractionKit prepends approve(pm, fee) then prepends approve(pm, 0) in front of it for mainnet USDT.
+        const withFeeApprove = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          baseCallData,
+          USDT_MAINNET_ADDRESS,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          tokenFee
+        )
+        const withUsdtZeroReset = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          withFeeApprove,
+          USDT_MAINNET_ADDRESS,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          0n
+        )
+        const signedUserOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData: withUsdtZeroReset,
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+        expect((await pmAccount.quoteSendTransaction(signedUserOp)).fee).toBe(tokenFee)
+        // Also holds when quoted on a native or sponsored account without paymasterToken in config.
+        expect((await account.quoteSendTransaction(signedUserOp)).fee).toBe(tokenFee)
+      })
+
+      test('should read only the prepended paymaster approval and not a user approval to the same spender', async () => {
+        const paymasterFee = 120_000n
+        const userApproveAmount = 50_000_000n
+        const approveAbi = ['function approve(address spender, uint256 amount)']
+        const userApproveData = new Contract(USDT_MAINNET_ADDRESS, approveAbi).interface.encodeFunctionData(
+          'approve',
+          [PAYMASTER_TOKEN_CONFIG.paymasterAddress, userApproveAmount]
+        )
+        const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+          to: USDT_MAINNET_ADDRESS,
+          value: 0n,
+          data: userApproveData
+        })
+        const callData = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          baseCallData,
+          USDT_MAINNET_ADDRESS,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          paymasterFee
+        )
+        const signedUserOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData,
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+        const { fee } = await pmAccount.quoteSendTransaction(signedUserOp)
+        expect(fee).toBe(paymasterFee)
+      })
+
+      test('should return the approved token fee when a token-mode signed user operation is quoted on a native account', async () => {
+        const otherToken = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+        const tokenFee = 250_000n
+        const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+          to: ACCOUNT.address,
+          value: 1n,
+          data: '0x'
+        })
+        const callData = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          baseCallData,
+          otherToken,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          tokenFee
+        )
+        const signedTokenOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData,
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const nativeAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          provider: EIP1193_PROVIDER,
+          bundlerUrl: PAYMASTER_TOKEN_CONFIG.bundlerUrl,
+          safeModulesVersion: '0.3.0',
+          useNativeCoins: true
+        })
+        expect((await nativeAccount.quoteSendTransaction(signedTokenOp)).fee).toBe(tokenFee)
+      })
+
+      test('should return the native gas ceiling for a native signed user operation even on a sponsored account', async () => {
+        const signedNativeOp = {
+          ...DUMMY_USER_OP,
+          paymaster: null,
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const expectedFee = BigInt(actualAk.calculateUserOperationMaxGasCost(signedNativeOp)) * 120n / 100n
+        const { fee } = await account.quoteSendTransaction(signedNativeOp)
+        expect(fee).toBe(expectedFee)
+      })
+
+      test('should return zero fee for a sponsored signed user operation even on a native-coin account', async () => {
+        const signedSponsoredOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData: actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+            to: ACCOUNT.address,
+            value: 1n,
+            data: '0x'
+          }),
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const nativeAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          provider: EIP1193_PROVIDER,
+          bundlerUrl: PAYMASTER_TOKEN_CONFIG.bundlerUrl,
+          safeModulesVersion: '0.3.0',
+          useNativeCoins: true
+        })
+        const { fee } = await nativeAccount.quoteSendTransaction(signedSponsoredOp)
+        expect(fee).toBe(0n)
+      })
+
+      test('should extract the token fee regardless of which executeUserOp selector or paymasterToken is configured', async () => {
+        const otherToken = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+        const tokenFee = 333_000n
+        const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction(
+          { to: ACCOUNT.address, value: 1n, data: '0x' },
+          false // executeUserOp selector (0x7bb37f15) instead of executeUserOpWithErrorString
+        )
+        const callData = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          baseCallData,
+          otherToken,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          tokenFee
+        )
+        const signedOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData,
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+        expect((await pmAccount.quoteSendTransaction(signedOp)).fee).toBe(tokenFee)
+      })
+
+      test('should fall back to the native gas ceiling when a paymaster op without an approval is quoted on a token account without isSponsored override', async () => {
+        const signedOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData: actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+            to: ACCOUNT.address,
+            value: 1n,
+            data: '0x'
+          }),
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+        const expectedFallback = BigInt(actualAk.calculateUserOperationMaxGasCost(signedOp)) * 120n / 100n
+        expect((await pmAccount.quoteSendTransaction(signedOp)).fee).toBe(expectedFallback)
+      })
     })
 
     describe('sendTransaction', () => {

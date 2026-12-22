@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { Contract, TypedDataEncoder, getAddress, hashMessage, hexlify, isAddress, keccak256, randomBytes, toUtf8Bytes } from 'ethers'
+import { Contract, Interface, TypedDataEncoder, ZeroAddress, dataLength, dataSlice, getAddress, hashMessage, hexlify, isAddress, keccak256, randomBytes, toUtf8Bytes } from 'ethers'
 
 import { DisposalError, MaximumFeeExceededError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 
@@ -73,6 +73,17 @@ import { ConfigurationError } from './errors.js'
 const SAFE_ABI = ['function isOwner(address owner) view returns (bool)']
 
 const QUOTE_MAX_AGE_MS = 2 * 60 * 1_000
+
+const EXECUTE_USER_OP_IFACE = new Interface([
+  'function executeUserOp(address to, uint256 value, bytes data, uint8 operation)',
+  'function executeUserOpWithErrorString(address to, uint256 value, bytes data, uint8 operation)'
+])
+const MULTISEND_IFACE = new Interface(['function multiSend(bytes transactions)'])
+const ERC20_APPROVE_IFACE = new Interface(['function approve(address spender, uint256 amount)'])
+const MULTISEND_SELECTOR = '0x8d80ff0a'
+const ERC20_APPROVE_SELECTOR = '0x095ea7b3'
+const ERC20_APPROVE_DATA_LENGTH = 68
+const MULTISEND_HEADER_LENGTH = 85
 
 const NONCE_KEY_SHIFT = 64n
 
@@ -433,8 +444,8 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * honored — a UserOperation has a single set of gas fields regardless of how many calls it batches.
    *
    * An already-signed UserOperation (as returned by `signTransaction`) may also be passed; in that case
-   * its fee is read from its own gas fields (in token-paymaster mode this reflects the native gas ceiling,
-   * not the token amount).
+   * its fee is derived from the signed operation itself (the approved paymaster-token amount in
+   * token-paymaster mode, `0n` when sponsored, or the native gas ceiling otherwise).
    *
    * @param {EvmErc4337Transaction | EvmErc4337Transaction[] | UserOperationV7} tx - The transaction, an array of multiple transactions to send in batch, or an already-signed UserOperation.
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
@@ -457,7 +468,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     }
 
     if (WalletAccountEvmErc4337._isSignedUserOperation(tx)) {
-      return { fee: mergedConfig.isSponsored ? 0n : WalletAccountEvmErc4337._getSignedUserOperationFee(tx) }
+      return { fee: WalletAccountEvmErc4337._getSignedUserOperationFee(tx, mergedConfig) }
     }
 
     const txKey = WalletAccountEvmErc4337._getTxKey(tx, mergedConfig)
@@ -523,7 +534,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     await this._checkPinnedSafe()
 
     if (WalletAccountEvmErc4337._isSignedUserOperation(tx)) {
-      const fee = mergedConfig.isSponsored ? 0n : WalletAccountEvmErc4337._getSignedUserOperationFee(tx)
+      const fee = WalletAccountEvmErc4337._getSignedUserOperationFee(tx, mergedConfig)
 
       const hash = await this._broadcastSignedUserOperation(tx)
 
@@ -868,18 +879,130 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
   }
 
   /**
-   * Computes the fee (with tolerance buffer) for an already-signed UserOperation, reusing the
-   * same native gas-cost formula as the unsigned native path.
-   *
-   * In token-paymaster mode this reflects the native gas ceiling rather than the token amount:
-   * the token cost is set by the paymaster at sign time and cannot be reproduced from the signed
-   * UserOperation.
+   * Computes the fee for an already-signed UserOperation from the operation itself:
+   * - Native-coin operation (no paymaster): native gas ceiling with tolerance buffer (wei).
+   * - Token-paymaster operation (paymaster set and the prepended multiSend sub-call(s)
+   *   approve an ERC-20 token to `userOp.paymaster`, including the two-step
+   *   `approve(paymaster, 0)` + `approve(paymaster, fee)` layout used for mainnet USDT):
+   *   the approved token amount in the operation's own paymaster token (already including
+   *   the tolerance buffer applied at sign time).
+   * - Sponsored operation (paymaster set without a prepended paymaster approval, in sponsored
+   *   mode or when no paymaster token is configured): `0n`.
+   * - Fallback when a token-mode account receives a paymaster operation without a decodable
+   *   approval (e.g. non-standard callData or a sponsored operation quoted without overriding
+   *   `isSponsored: true`): native gas ceiling (wei).
    *
    * @private
    * @param {UserOperationV7} userOp - The signed UserOperation.
-   * @returns {bigint} The fee, in the smart account's native coin (wei).
+   * @param {EvmErc4337WalletConfig} [config] - The effective wallet configuration.
+   * @returns {bigint} The fee, in the operation's paymaster-token units, `0n` if sponsored, or wei otherwise.
    */
-  static _getSignedUserOperationFee (userOp) {
+  static _getSignedUserOperationFee (userOp, config) {
+    const hasPaymaster = Boolean(userOp.paymaster) &&
+      userOp.paymaster !== '0x' &&
+      userOp.paymaster.toLowerCase() !== ZeroAddress
+
+    if (!hasPaymaster) {
+      return BigInt(calculateUserOperationMaxGasCost(userOp)) * FEE_TOLERANCE_COEFFICIENT / 100n
+    }
+
+    const tokenFee = WalletAccountEvmErc4337._extractTokenPaymasterFee(userOp)
+    if (tokenFee !== null) {
+      return tokenFee
+    }
+
+    if (config?.isSponsored || !config?.paymasterToken?.address) {
+      return 0n
+    }
+
     return BigInt(calculateUserOperationMaxGasCost(userOp)) * FEE_TOLERANCE_COEFFICIENT / 100n
+  }
+
+  /**
+   * Extracts the paymaster-token fee approved by the prepended sub-call(s) of a Safe
+   * multiSend UserOperation, matching `SafeAccount.prependTokenPaymasterApproveToCallData`.
+   *
+   * Handles both the standard single-approval layout `[approve(pm, fee), ...]` and the
+   * two-approval reset layout `[approve(pm, 0), approve(pm, fee), ...]` used for tokens
+   * such as mainnet USDT. Inspecting only the prepended slot(s) avoids confusing a user's
+   * own later ERC-20 approval to the same spender with the paymaster fee.
+   *
+   * @private
+   * @param {UserOperationV7} userOp - The signed UserOperation.
+   * @returns {bigint | null} The approved paymaster-token fee, or `null` if not present/decodable.
+   */
+  static _extractTokenPaymasterFee (userOp) {
+    if (typeof userOp.callData !== 'string' || !userOp.callData.startsWith('0x')) {
+      return null
+    }
+
+    try {
+      const selector = userOp.callData.slice(0, 10)
+      const decoded = EXECUTE_USER_OP_IFACE.decodeFunctionData(selector, userOp.callData)
+      const { data, operation } = decoded
+
+      if (BigInt(operation) !== 1n || !data.toLowerCase().startsWith(MULTISEND_SELECTOR)) {
+        return null
+      }
+
+      const [packed] = MULTISEND_IFACE.decodeFunctionData('multiSend', data)
+      const first = WalletAccountEvmErc4337._decodeMultiSendApprove(packed, 0, userOp.paymaster)
+      if (!first) {
+        return null
+      }
+
+      if (first.amount > 0n) {
+        return first.amount
+      }
+
+      // Mainnet USDT and similar tokens prepend approve(paymaster, 0) before approve(paymaster, fee).
+      const second = WalletAccountEvmErc4337._decodeMultiSendApprove(packed, first.nextOffset, userOp.paymaster)
+      if (second && second.amount > 0n && second.token.toLowerCase() === first.token.toLowerCase()) {
+        return second.amount
+      }
+
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Decodes a single packed Safe MultiSend entry at `offset` if and only if it is a
+   * zero-value CALL to an ERC-20 `approve(expectedSpender, amount)` function.
+   *
+   * @private
+   * @param {string} packed - Hex-encoded packed MultiSend payload.
+   * @param {number} offset - Byte offset of the entry within `packed`.
+   * @param {string} expectedSpender - Expected spender address (`userOp.paymaster`).
+   * @returns {{ token: string, amount: bigint, nextOffset: number } | null} Decoded approval entry, or `null`.
+   */
+  static _decodeMultiSendApprove (packed, offset, expectedSpender) {
+    const packedLen = dataLength(packed)
+    const entryEnd = offset + MULTISEND_HEADER_LENGTH + ERC20_APPROVE_DATA_LENGTH
+    if (packedLen < entryEnd) {
+      return null
+    }
+
+    const subOp = parseInt(dataSlice(packed, offset, offset + 1), 16)
+    const subTo = dataSlice(packed, offset + 1, offset + 21)
+    const subValue = BigInt(dataSlice(packed, offset + 21, offset + 53))
+    const subDataLen = BigInt(dataSlice(packed, offset + 53, offset + MULTISEND_HEADER_LENGTH))
+
+    if (subOp !== 0 || subValue !== 0n || subDataLen !== BigInt(ERC20_APPROVE_DATA_LENGTH)) {
+      return null
+    }
+
+    const subData = dataSlice(packed, offset + MULTISEND_HEADER_LENGTH, entryEnd)
+    if (!subData.toLowerCase().startsWith(ERC20_APPROVE_SELECTOR)) {
+      return null
+    }
+
+    const [spender, amount] = ERC20_APPROVE_IFACE.decodeFunctionData('approve', subData)
+    if (spender.toLowerCase() !== expectedSpender.toLowerCase()) {
+      return null
+    }
+
+    return { token: subTo, amount: BigInt(amount), nextOffset: entryEnd }
   }
 }

@@ -187,7 +187,7 @@ The `fee` returned by `quoteSendTransaction`, `quoteTransfer`, `sendTransaction`
 
 In paymaster token mode, an already signed user operation passed to `quoteSendTransaction` or `sendTransaction` is the exception: its `fee` is computed from the operation's gas fields, so it is in wei.
 
-`transferMaxFee` and `transactionMaxFee` are checked against this value, so do not record or display it as what was paid. Once the user operation is mined, `getTransaction(hash)` returns its actual gas cost (`actualGasCost`, in wei) as `fee`. In paymaster token mode this is not the amount of tokens charged, and in sponsored mode it is what the sponsor paid.
+`transferMaxFee` and `transactionMaxFee` are checked against this value, except for sponsored calls and for `sendTransaction` with an already signed user operation, where the check is skipped. Do not record or display `fee` as what was paid. Once the user operation is mined, `getTransaction(hash)` returns its actual gas cost (`actualGasCost`, in wei) as `fee`, and `waitForTransaction` returns the same `fee`. In paymaster token mode this is not the amount of tokens charged, and in sponsored mode it is what the sponsor paid.
 
 ## Compatibility
 

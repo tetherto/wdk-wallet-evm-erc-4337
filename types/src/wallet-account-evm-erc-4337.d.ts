@@ -217,7 +217,11 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      *
      * If the transaction is not sponsored, it also estimates the transaction's costs and checks them against the transaction max. fee option: the one `config` sets, otherwise the account's.
      *
-     * @param {EvmErc4337Transaction | EvmErc4337Transaction[]} tx -  The transaction, or an array of multiple transactions to send in batch.
+     * An already-signed UserOperation (as returned by `signTransaction`) may also be passed; in that case it is
+     * broadcast directly to the bundler, reusing the nonce baked in at sign time. The max-fee check is skipped
+     * (it was already enforced during `signTransaction`).
+     *
+     * @param {EvmErc4337Transaction | EvmErc4337Transaction[] | UserOperationV7} tx -  The transaction, an array of multiple transactions to send in batch, or an already-signed UserOperation.
      * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
      * @returns {Promise<TransactionResult>} The transaction's result. Its `fee` is an upper bound (the quoted cost plus a 20% tolerance), not the cost paid.
      * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.

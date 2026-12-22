@@ -193,7 +193,11 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
      * In a batched call (`tx` passed as `[tx1, tx2, ...]`), only the gas overrides on `tx1` are
      * honored — a UserOperation has a single set of gas fields regardless of how many calls it batches.
      *
-     * @param {EvmErc4337Transaction | EvmErc4337Transaction[]} tx - The transaction, or an array of multiple transactions to send in batch.
+     * An already-signed UserOperation (as returned by `signTransaction`) may also be passed; in that case
+     * its fee is derived from the signed operation itself (the approved paymaster-token amount in
+     * token-paymaster mode, `0n` when sponsored, or the native gas ceiling otherwise).
+     *
+     * @param {EvmErc4337Transaction | EvmErc4337Transaction[] | UserOperationV7} tx - The transaction, an array of multiple transactions to send in batch, or an already-signed UserOperation.
      * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
      * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes.
      * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.

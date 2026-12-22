@@ -703,13 +703,8 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         }
 
         const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
-        const quoted = await pmAccount.quoteSendTransaction(signedUserOp)
-        expect(quoted.fee).toBe(tokenFee)
-
-        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
-        const sent = await pmAccount.sendTransaction(signedUserOp)
-        expect(sent.hash).toBe(DUMMY_USER_OP_HASH)
-        expect(sent.fee).toBe(tokenFee)
+        const { fee } = await pmAccount.quoteSendTransaction(signedUserOp)
+        expect(fee).toBe(tokenFee)
       })
 
       test('should return the approved token fee for mainnet USDT two-step zero-reset approval layout', async () => {
@@ -813,9 +808,8 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           signature: DUMMY_OP_SIGNATURE
         }
 
-        const expectedFee = BigInt(actualAk.calculateUserOperationMaxGasCost(signedNativeOp)) * 120n / 100n
         const { fee } = await account.quoteSendTransaction(signedNativeOp)
-        expect(fee).toBe(expectedFee)
+        expect(fee).toBe(2_160_000_000_000_000n)
       })
 
       test('should return zero fee for a sponsored signed user operation even on a native-coin account', async () => {
@@ -877,14 +871,42 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         }
 
         const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
-        const expectedFallback = BigInt(actualAk.calculateUserOperationMaxGasCost(signedOp)) * 120n / 100n
-        expect((await pmAccount.quoteSendTransaction(signedOp)).fee).toBe(expectedFallback)
+        expect((await pmAccount.quoteSendTransaction(signedOp)).fee).toBe(2_160_000_000_000_000n)
       })
     })
 
     describe('sendTransaction', () => {
       const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
       const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
+
+      test('should return the approved token fee when sending a signed user operation in token-paymaster mode', async () => {
+        const tokenFee = 600_000n
+        const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
+          to: ACCOUNT.address,
+          value: 1n,
+          data: '0x'
+        })
+        const callDataWithApprove = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
+          baseCallData,
+          USDT_MAINNET_ADDRESS,
+          PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          tokenFee
+        )
+        const signedUserOp = {
+          ...DUMMY_USER_OP,
+          paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,
+          callData: callDataWithApprove + 'ab'.repeat(50),
+          signature: DUMMY_OP_SIGNATURE
+        }
+
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
+        const { hash, fee } = await pmAccount.sendTransaction(signedUserOp)
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(tokenFee)
+        expect(sendUserOperationMock).toHaveBeenCalledWith(signedUserOp, actualAk.ENTRYPOINT_V7)
+      })
 
       test('should successfully send a sponsored transaction', async () => {
         signUserOperationWithSignersMock.mockResolvedValue(DUMMY_OP_SIGNATURE)

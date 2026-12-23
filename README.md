@@ -175,6 +175,20 @@ Both options can also be set at construction (`new WalletManagerEvmErc4337(seed,
 - `parallel: true` mints a **new** EntryPoint nonce slot per send (a one-time gas cost per lane; permanent state). For repeated parallel workloads, reuse a fixed set of lanes with `nonceKey` labels instead of a fresh key every time.
 - A single lane is still **sequential**. Two concurrent sends sharing the same `nonceKey` collide on the sequence: the second is typically still **accepted by the bundler and returns a hash, yet can never mine** — its hash never resolves to a receipt and no error is thrown (a silent phantom hash). To run operations concurrently, give each its **own lane** (`parallel: true`, or distinct `nonceKey`s). If operations must share a lane, either **await each send's receipt before firing the next**, or **batch them into a single UserOperation** by passing an array to `sendTransaction([tx1, tx2, ...])` — batched calls execute atomically, in order, under one nonce.
 
+## Fees
+
+The `fee` returned by `quoteSendTransaction`, `quoteTransfer`, `sendTransaction`, `transfer` and `approve` is not the cost paid. What it holds depends on how gas is paid:
+
+| Mode | `fee` | Unit |
+| --- | --- | --- |
+| Native coins | The quoted maximum gas cost plus a 20% tolerance, an upper bound | wei |
+| Paymaster token | The paymaster's quoted token cost plus a 20% tolerance, an upper bound | Paymaster token base units |
+| Sponsored | `0n`, as the sponsor pays the gas | |
+
+For an already signed user operation passed to `quoteSendTransaction` or `sendTransaction`, `fee` is read from the operation itself: the approved paymaster token amount in paymaster token mode, `0n` when sponsored, and the native gas ceiling otherwise. If a paymaster token approval cannot be decoded from the operation, the value is the native gas ceiling in wei.
+
+`transferMaxFee` and `transactionMaxFee` are checked against this value, except for sponsored calls and for `sendTransaction` with an already signed user operation, where the check is skipped. Do not record or display `fee` as what was paid. Once the user operation is mined, `getTransaction(hash)` returns its actual gas cost (`actualGasCost`, in wei) as `fee`, and `waitForTransaction` returns the same `fee`. In paymaster token mode this is not the amount of tokens charged, and in sponsored mode it is what the sponsor paid.
+
 ## Compatibility
 
 - **Ethereum Mainnet** and testnets (Sepolia)

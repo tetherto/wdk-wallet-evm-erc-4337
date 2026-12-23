@@ -185,7 +185,7 @@ The `fee` returned by `quoteSendTransaction`, `quoteTransfer`, `sendTransaction`
 | Paymaster token | The paymaster's quoted token cost plus a 20% tolerance, an upper bound | Paymaster token base units |
 | Sponsored | `0n`, as the sponsor pays the gas | |
 
-In paymaster token mode, an already signed user operation passed to `quoteSendTransaction` or `sendTransaction` is the exception: its `fee` is computed from the operation's gas fields, so it is in wei.
+For an already signed user operation passed to `quoteSendTransaction` or `sendTransaction`, `fee` is read from the operation itself: the approved paymaster token amount in paymaster token mode, `0n` when sponsored, and the native gas ceiling otherwise. If a paymaster token approval cannot be decoded from the operation, the value is the native gas ceiling in wei.
 
 `transferMaxFee` and `transactionMaxFee` are checked against this value, except for sponsored calls and for `sendTransaction` with an already signed user operation, where the check is skipped. Do not record or display `fee` as what was paid. Once the user operation is mined, `getTransaction(hash)` returns its actual gas cost (`actualGasCost`, in wei) as `fee`, and `waitForTransaction` returns the same `fee`. In paymaster token mode this is not the amount of tokens charged, and in sponsored mode it is what the sponsor paid.
 

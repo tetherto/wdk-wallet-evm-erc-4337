@@ -21,7 +21,7 @@ import { DisposalError, MaximumFeeExceededError, ProviderRequiredError, Transact
 import { PrivateKeySignerEvm, SeedSignerEvm } from '@tetherto/wdk-wallet-evm/signers'
 
 // eslint-disable-next-line camelcase
-import { SafeAccountV0_3_0 as SafeAccount030, ENTRYPOINT_V7, calculateUserOperationMaxGasCost, fetchAccountNonce } from 'abstractionkit'
+import { SafeAccountV0_3_0 as SafeAccount030, ENTRYPOINT_V7, calculateUserOperationMaxGasCost, createUserOperationHash, fetchAccountNonce } from 'abstractionkit'
 
 import WalletAccountReadOnlyEvmErc4337, { FEE_TOLERANCE_COEFFICIENT } from './wallet-account-read-only-evm-erc-4337.js'
 
@@ -883,20 +883,44 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
     return { userOp, smartAccount, chainId }
   }
 
-  /** @private */
+  /**
+   * Signs a UserOperation and sends it to the bundler.
+   *
+   * Once the operation is signed its hash is fixed, so any error thrown from then on carries it as
+   * `userOperationHash`. After a failed send the caller can check whether that operation is pending
+   * (for example with `getTransactionReceipt`) before sending again.
+   *
+   * @private
+   * @returns {Promise<string>} The user operation hash.
+   */
   async _sendUserOperation (txs, { config, cachedBuild }) {
+    let userOperationHash
+
     try {
-      const { userOp, smartAccount } = await this._signUserOperation(txs, { config, cachedBuild })
+      const { userOp, smartAccount, chainId } = await this._signUserOperation(txs, { config, cachedBuild })
+
+      userOperationHash = createUserOperationHash(userOp, smartAccount.entrypointAddress, chainId)
 
       return await this._getBundler().sendUserOperation(userOp, smartAccount.entrypointAddress)
     } catch (err) {
+      let error = err
+
       if (WalletAccountReadOnlyEvmErc4337._isAA50Error(err)) {
-        throw new TransactionError('Not enough funds on the safe account to repay the paymaster.', {
+        error = new TransactionError('Not enough funds on the safe account to repay the paymaster.', {
           reason: TransactionErrorReason.INSUFFICIENT_BALANCE,
           cause: err
         })
       }
-      throw err
+
+      if (userOperationHash !== undefined && error !== null && typeof error === 'object') {
+        try {
+          error.userOperationHash = userOperationHash
+        } catch (_) {
+          // A frozen error object can't carry the hash; rethrow it unchanged.
+        }
+      }
+
+      throw error
     }
   }
 

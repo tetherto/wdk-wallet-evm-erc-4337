@@ -839,14 +839,16 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         const tokenFee = 333_000n
         const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction(
           { to: ACCOUNT.address, value: 1n, data: '0x' },
-          false // executeUserOp selector (0x7bb37f15) instead of executeUserOpWithErrorString
+          { safeModuleExecutorFunctionSelector: actualAk.SafeModuleExecutorFunctionSelector.executeUserOp }
         )
+        expect(baseCallData.slice(0, 10)).toBe(actualAk.SafeModuleExecutorFunctionSelector.executeUserOp)
         const callData = actualAk.SafeAccountV0_3_0.prependTokenPaymasterApproveToCallDataStatic(
           baseCallData,
           otherToken,
           PAYMASTER_TOKEN_CONFIG.paymasterAddress,
           tokenFee
         )
+        expect(callData.slice(0, 10)).toBe(actualAk.SafeModuleExecutorFunctionSelector.executeUserOp)
         const signedOp = {
           ...DUMMY_USER_OP,
           paymaster: PAYMASTER_TOKEN_CONFIG.paymasterAddress,

@@ -445,7 +445,8 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    *
    * An already-signed UserOperation (as returned by `signTransaction`) may also be passed; in that case
    * its fee is derived from the signed operation itself (the approved paymaster-token amount in
-   * token-paymaster mode, `0n` when sponsored, or the native gas ceiling otherwise).
+   * token-paymaster mode, `0n` when sponsored, or the native gas ceiling otherwise). Pass the same
+   * `config` used to sign it.
    *
    * @param {EvmErc4337Transaction | EvmErc4337Transaction[] | UserOperationV7} tx - The transaction, an array of multiple transactions to send in batch, or an already-signed UserOperation.
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.

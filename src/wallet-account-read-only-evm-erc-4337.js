@@ -48,6 +48,8 @@ const ERC6492_MAGIC_BYTES = '0x' + '6492'.repeat(16)
 
 const ERC6492_WRAPPER_TYPES = ['address', 'bytes', 'bytes']
 
+const EXCHANGE_RATE_PRECISION = 10n ** 18n
+
 const PaymasterMode = {
   NATIVE: 'native',
   SPONSORED: 'sponsored',
@@ -430,6 +432,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes.
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
+   * @throws {ConfigurationError} If, in token mode, the paymaster gives no exchange rate for the token.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
@@ -470,6 +473,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<Omit<TransferResult, 'hash'>>} The transfer's quotes.
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
+   * @throws {ConfigurationError} If, in token mode, the paymaster gives no exchange rate for the token.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
@@ -1246,6 +1250,54 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       )
     }
 
-    return { userOp: sponsoredOp, tokenQuote: result.tokenQuote }
+    let tokenQuote = result.tokenQuote
+
+    // AbstractionKit only quotes the token cost for paymasters it recognizes.
+    if (mode === PaymasterMode.TOKEN && !tokenQuote) {
+      const exchangeRate = await this._getTokenExchangeRate(config)
+      const gasCost = calculateUserOperationMaxGasCost(sponsoredOp)
+      const tokenCost = (gasCost * exchangeRate + (EXCHANGE_RATE_PRECISION - 1n)) / EXCHANGE_RATE_PRECISION
+
+      tokenQuote = { token: config.paymasterToken.address, exchangeRate, tokenCost }
+    }
+
+    return { userOp: sponsoredOp, tokenQuote }
+  }
+
+  /** @private */
+  async _getTokenExchangeRate (config) {
+    const tokenAddress = config.paymasterToken.address.toLowerCase()
+    const paymaster = this._getPaymaster(config.paymasterUrl, config.paymasterHeaders)
+
+    let exchangeRate, cause
+
+    try {
+      if (WalletAccountReadOnlyEvmErc4337._detectProvider(config.paymasterUrl) === 'pimlico') {
+        const chainId = await this._getChainId()
+
+        const { quotes } = await paymaster.sendRPCRequest('pimlico_getTokenQuotes', [
+          { tokens: [config.paymasterToken.address] },
+          ENTRYPOINT_V7,
+          '0x' + chainId.toString(16)
+        ])
+
+        exchangeRate = quotes.find(({ token }) => token.toLowerCase() === tokenAddress)?.exchangeRate
+      } else {
+        const { tokens } = await paymaster.sendRPCRequest('pm_supportedERC20Tokens', [ENTRYPOINT_V7])
+
+        exchangeRate = tokens.find(({ address }) => address.toLowerCase() === tokenAddress)?.exchangeRate
+      }
+    } catch (error) {
+      cause = error
+    }
+
+    if (!exchangeRate || BigInt(exchangeRate) <= 0n) {
+      throw new ConfigurationError(
+        `The paymaster gave no exchange rate for the token ${config.paymasterToken.address}, so the fee cannot be quoted in it.`,
+        { cause }
+      )
+    }
+
+    return BigInt(exchangeRate)
   }
 }

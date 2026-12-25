@@ -883,6 +883,18 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
       const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
       const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
 
+      test('should compare the transaction max fee in token units when the paymaster returns no token quote', async () => {
+        sendRPCRequestMock.mockResolvedValue({ tokens: [{ address: PAYMASTER_TOKEN_CONFIG.paymasterToken.address, exchangeRate: '0x77359400' }] })
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+
+        // 180_000 gas * 10 gwei at 2_000 tokens per ETH is 3_600_000, or 4_320_000 with the 20% tolerance.
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", { ...PAYMASTER_TOKEN_CONFIG, transactionMaxFee: 5_000_000n })
+
+        const { fee } = await pmAccount.sendTransaction({ to: ACCOUNT.address, value: 1, data: '0x' })
+
+        expect(fee).toBe(4_320_000n)
+      })
+
       test('should return the approved token fee when sending a signed user operation in token-paymaster mode', async () => {
         const tokenFee = 600_000n
         const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({

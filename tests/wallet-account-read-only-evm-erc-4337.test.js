@@ -665,6 +665,36 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           .rejects.toThrow(/paymasterAddress mismatch.*0x1111111111111111111111111111111111111111/)
       })
 
+      test.each([
+        ['pm_supportedERC20Tokens', 'https://dummy-paymaster.url/', { tokens: [{ address: TOKEN_ADDRESS, exchangeRate: '0x77359400' }] }],
+        ['pimlico_getTokenQuotes', 'https://pimlico-proxy.url/', { quotes: [{ token: TOKEN_ADDRESS, exchangeRate: '0x77359400' }] }]
+      ])('should quote the fee in token units from %s when the paymaster returns no token quote', async (method, paymasterUrl, response) => {
+        sendRPCRequestMock.mockResolvedValue(response)
+
+        const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl })
+
+        const { fee } = await pmAccount.quoteSendTransaction(TRANSACTION)
+
+        // 180_000 gas * 10 gwei = 0.0018 ETH, at 2_000 tokens (6 decimals) per ETH, plus the 20% tolerance.
+        expect(fee).toBe(4_320_000n)
+        expect(sendRPCRequestMock).toHaveBeenCalledWith(method, expect.any(Array))
+      })
+
+      test.each([
+        ['does not list the token', { tokens: [] }],
+        ['returns a zero rate', { tokens: [{ address: TOKEN_ADDRESS, exchangeRate: '0x0' }] }],
+        ['does not support the request', null]
+      ])('should throw when the paymaster returns no token quote and %s', async (_, response) => {
+        sendRPCRequestMock.mockResolvedValue(response)
+
+        const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, PAYMASTER_TOKEN_CONFIG)
+
+        const promise = pmAccount.quoteSendTransaction(TRANSACTION)
+
+        await expect(promise).rejects.toThrow(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster gave no exchange rate for the token')
+      })
+
       test('should throw when the paymaster RPC returns no paymaster address', async () => {
         createPaymasterUserOperationMock.mockResolvedValue({
           userOperation: { ...DUMMY_USER_OP, paymaster: undefined },

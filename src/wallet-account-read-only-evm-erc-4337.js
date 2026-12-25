@@ -1238,6 +1238,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
 
     const sponsoredOp = result.userOperation
 
+    if (mode === PaymasterMode.SPONSORED && !sponsoredOp.paymaster) {
+      throw new ConfigurationError('The paymaster RPC returned no paymaster for the sponsored user operation.')
+    }
+
     if (mode === PaymasterMode.TOKEN &&
       sponsoredOp.paymaster?.toLowerCase() !== config.paymasterAddress.toLowerCase()) {
       throw new ConfigurationError(

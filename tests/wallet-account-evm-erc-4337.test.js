@@ -883,6 +883,17 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
       const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
       const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
 
+      test('should not sign or send a sponsored transaction when the paymaster RPC returns no paymaster', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP, paymaster: undefined }
+        })
+
+        await expect(account.sendTransaction({ to: ACCOUNT.address, value: 1, data: '0x' }))
+          .rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
       test('should return the approved token fee when sending a signed user operation in token-paymaster mode', async () => {
         const tokenFee = 600_000n
         const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({

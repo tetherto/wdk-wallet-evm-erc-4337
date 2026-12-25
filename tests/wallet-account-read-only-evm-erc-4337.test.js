@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
-import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, hashMessage } from 'ethers'
+import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, hashMessage, ZeroAddress } from 'ethers'
 import { NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError, WdkError } from '@tetherto/wdk-wallet'
 
 const actualWalletEvm = await import('@tetherto/wdk-wallet-evm')
@@ -900,16 +900,43 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(info.success).toBe(false)
       })
 
-      test('falls back to the tx success and fee when the user operation receipt is missing', async () => {
+      const userOperationEventLog = ({ address = actualAk.ENTRYPOINT_V7, userOpHash = DUMMY_USER_OP_HASH } = {}) => {
+        const abi = new Interface(['event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)'])
+
+        return {
+          address,
+          ...abi.encodeEventLog('UserOperationEvent', [userOpHash, ZeroAddress, ZeroAddress, 0n, false, 42n, 21_000n])
+        }
+      }
+
+      const mockMissingReceipt = (logs) => {
         getUserOperationByHashMock.mockResolvedValue({ transactionHash: DUMMY_TX_HASH })
         getUserOperationReceiptMock.mockResolvedValue(null)
-        evmGetTransactionMock.mockResolvedValue({ ...DUMMY_EVM_TX_INFO })
+        evmGetTransactionMock.mockResolvedValue({ ...DUMMY_EVM_TX_INFO, receipt: { ...DUMMY_TX_RECEIPT, logs } })
+      }
+
+      test('takes success and fee from the UserOperationEvent when the user operation receipt is missing', async () => {
+        mockMissingReceipt([userOperationEventLog()])
 
         const info = await account.getTransaction(DUMMY_USER_OP_HASH)
 
-        expect(info.success).toBe(DUMMY_EVM_TX_INFO.success)
-        expect(info.fee).toBe(DUMMY_EVM_TX_INFO.fee)
+        expect(info.success).toBe(false)
+        expect(info.fee).toBe(42n)
         expect(info.userOperationReceipt).toBe(null)
+      })
+
+      test.each([
+        ['there is no UserOperationEvent', []],
+        ['the event is for another user operation', [userOperationEventLog({ userOpHash: DUMMY_TX_HASH })]],
+        ['the event was not emitted by the EntryPoint', [userOperationEventLog({ address: ZeroAddress })]]
+      ])('leaves success and fee unset when the receipt is missing and %s', async (_, logs) => {
+        mockMissingReceipt(logs)
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info.finality).toBe('confirmed')
+        expect(info.success).toBeUndefined()
+        expect(info.fee).toBeUndefined()
       })
 
       test('returns pending when the user operation is known but not yet mined', async () => {

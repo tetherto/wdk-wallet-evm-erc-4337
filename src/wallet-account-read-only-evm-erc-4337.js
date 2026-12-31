@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { AbiCoder, Contract, TypedDataEncoder, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
+import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
 
 import { WalletAccountReadOnly, NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 
@@ -37,6 +37,10 @@ import {
 /** @typedef {import('abstractionkit').SafeAccountV0_3_0} SafeAccountV0_3_0 */
 
 import { ConfigurationError } from './errors.js'
+
+const USER_OPERATION_EVENT_IFACE = new Interface([
+  'event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)'
+])
 
 const ERC1271_MAGIC_VALUE = '0x1626ba7e'
 
@@ -510,7 +514,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
   }
 
   /**
-   * Returns a normalized, finality-based receipt for a user operation. Finality and confirmations come from the bundling transaction; `success` and `fee` come from the user operation.
+   * Returns a normalized, finality-based receipt for a user operation. Finality and confirmations come from the bundling transaction; `success` and `fee` come from the user operation: from its receipt, else from its `UserOperationEvent` in the bundling transaction. They are left unset if neither is available.
    *
    * @param {string} hash - The user operation hash.
    * @returns {Promise<TransactionReceipt & EvmErc4337TransactionDetails>} The normalized receipt.
@@ -546,11 +550,17 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
 
     const info = await evmReadOnlyAccount.getTransaction(userOpByHash.transactionHash)
 
+    // The bundling transaction's success and fee describe the whole bundle, not this user operation.
+    const { success, fee, ...transaction } = info
+
+    const outcome = userOpReceipt
+      ? { success: userOpReceipt.success, fee: userOpReceipt.actualGasCost }
+      : WalletAccountReadOnlyEvmErc4337._findUserOperationOutcome(hash, info.receipt)
+
     return {
-      ...info,
+      ...transaction,
+      ...outcome,
       hash,
-      success: userOpReceipt ? userOpReceipt.success : info.success,
-      fee: userOpReceipt ? userOpReceipt.actualGasCost : info.fee,
       userOperationReceipt: userOpReceipt
     }
   }
@@ -560,7 +570,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    *
    * @param {string} hash - The user operation hash.
    * @param {WaitForTransactionOptions} [options] - The wait options.
-   * @returns {Promise<TransactionReceipt & EvmErc4337TransactionDetails>} The terminal receipt: the finality target reached (inspect `success` to tell success from revert), or `dropped`.
+   * @returns {Promise<TransactionReceipt & EvmErc4337TransactionDetails>} The terminal receipt: the finality target reached (inspect `success` to tell success from revert; if it is not set, the outcome is unknown), or `dropped`.
    * @throws {TimeoutError} If the target is not reached before the timeout.
    */
   async waitForTransaction (hash, options = {}) {
@@ -1178,6 +1188,20 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       }
       throw error
     }
+  }
+
+  /** @private */
+  static _findUserOperationOutcome (hash, receipt) {
+    const { topicHash } = USER_OPERATION_EVENT_IFACE.getEvent('UserOperationEvent')
+
+    const log = receipt?.logs.find(({ address, topics }) =>
+      address.toLowerCase() === ENTRYPOINT_V7.toLowerCase() &&
+      topics[0] === topicHash &&
+      topics[1].toLowerCase() === hash.toLowerCase())
+
+    const event = log && USER_OPERATION_EVENT_IFACE.parseLog(log).args
+
+    return { success: event?.success, fee: event?.actualGasCost }
   }
 
   /** @private */

@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
+import { AbiCoder, Contract, Interface, TypedDataEncoder, ZeroAddress, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
 
 import { WalletAccountReadOnly, NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 
@@ -1065,6 +1065,8 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
    * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide replies that it does not support `pm_supportedERC20Tokens`.
    * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide gives no positive exchange rate for the token.
+   * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
+   * @throws {ConfigurationError} If, in sponsored mode, the paymaster RPC returns no paymaster.
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async _buildUserOperation (calls, config, txOverrides = {}) {
@@ -1164,6 +1166,8 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide replies that it does not support `pm_supportedERC20Tokens`.
    * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide gives no positive exchange rate for the token.
+   * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
+   * @throws {ConfigurationError} If, in sponsored mode, the paymaster RPC returns no paymaster.
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async _getUserOperationGasCost (txs, config) {
@@ -1188,6 +1192,19 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       }
       throw error
     }
+  }
+
+  /**
+   * Returns whether a user operation names a paymaster. A missing paymaster, `'0x'` and the zero address count as none.
+   *
+   * @private
+   * @param {UserOperationV7} userOp - The built or signed user operation to check.
+   * @returns {boolean} True if the user operation names a paymaster.
+   */
+  static _hasPaymaster (userOp) {
+    return Boolean(userOp.paymaster) &&
+      userOp.paymaster !== '0x' &&
+      userOp.paymaster.toLowerCase() !== ZeroAddress
   }
 
   /** @private */
@@ -1277,6 +1294,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
     })
 
     const sponsoredOp = result.userOperation
+
+    if (mode === PaymasterMode.SPONSORED && !WalletAccountReadOnlyEvmErc4337._hasPaymaster(sponsoredOp)) {
+      throw new ConfigurationError('The paymaster RPC returned no paymaster for the sponsored user operation.')
+    }
 
     if (mode === PaymasterMode.TOKEN &&
       sponsoredOp.paymaster?.toLowerCase() !== config.paymasterAddress.toLowerCase()) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import * as bip39 from 'bip39'
-import { AbiCoder, Contract, TypedDataEncoder, dataLength, dataSlice, hashMessage, keccak256, toUtf8Bytes } from 'ethers'
+import { AbiCoder, Contract, TypedDataEncoder, ZeroAddress, dataLength, dataSlice, hashMessage, keccak256, toUtf8Bytes } from 'ethers'
 import { DisposalError, InvalidSignerError, MaximumFeeExceededError, ProviderRequiredError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 import { PrivateKeySignerEvm, SeedSignerEvm } from '@tetherto/wdk-wallet-evm/signers'
 
@@ -885,6 +885,24 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
       const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
       const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
 
+      test.each([
+        ['no paymaster', null],
+        ['the zero address', ZeroAddress],
+        ['an empty hex string', '0x']
+      ])('should not sign or send a sponsored transaction when the paymaster RPC returns %s', async (_, paymaster) => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP, paymaster }
+        })
+
+        const promise = account.sendTransaction(TRANSACTION)
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+
+        expect(signUserOperationWithSignersMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
       test('should return the approved token fee when sending a signed user operation in token-paymaster mode', async () => {
         const tokenFee = 600_000n
         const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
@@ -1395,6 +1413,20 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(sendUserOperationMock).not.toHaveBeenCalled()
       })
 
+      test('should not sign a sponsored transaction when the paymaster RPC returns no paymaster', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP, paymaster: null }
+        })
+
+        const promise = account.signTransaction(TRANSACTION)
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+
+        expect(signUserOperationWithSignersMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
+      })
+
       test('should throw if the fee exceeds the transaction max fee configuration', async () => {
         createPaymasterUserOperationMock.mockResolvedValue({
           userOperation: { ...DUMMY_USER_OP },
@@ -1485,6 +1517,20 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           undefined,
           { skipGasEstimation: true }
         )
+      })
+
+      test('should not sign or send a sponsored transfer when the paymaster RPC returns no paymaster', async () => {
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP, paymaster: null }
+        })
+
+        const promise = account.transfer(TRANSFER)
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+
+        expect(signUserOperationWithSignersMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
       })
 
       test('should forward the gas overrides set on the transfer options to the user operation', async () => {
@@ -1631,6 +1677,21 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         await expect(promise).rejects.toThrow('USDT requires the current allowance to be reset to 0 before setting a new non-zero value.')
 
         expect(getAllowanceMock).toHaveBeenCalledWith(USDT_MAINNET_ADDRESS, SPENDER)
+      })
+
+      test('should not sign or send a sponsored approval when the paymaster RPC returns no paymaster', async () => {
+        getAllowanceMock.mockResolvedValue(0n)
+        createPaymasterUserOperationMock.mockResolvedValue({
+          userOperation: { ...DUMMY_USER_OP, paymaster: null }
+        })
+
+        const promise = account.approve({ token: USDT_MAINNET_ADDRESS, spender: SPENDER, amount: AMOUNT })
+
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+
+        expect(signUserOperationWithSignersMock).not.toHaveBeenCalled()
+        expect(sendUserOperationMock).not.toHaveBeenCalled()
       })
 
       test('should successfully approve a non-zero amount for USDT on mainnet when allowance is zero', async () => {

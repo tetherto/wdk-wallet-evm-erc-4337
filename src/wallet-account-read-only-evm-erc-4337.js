@@ -1265,10 +1265,10 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * Returns a paymaster's exchange rate for a token, read from its `pm_supportedERC20Tokens` response.
    *
    * @private
-   * @param {Erc7677Paymaster} paymaster - The paymaster.
-   * @param {string} tokenAddress - The token's address.
-   * @returns {Promise<bigint>} The number of the token's base units worth 1 ETH (10^18 wei).
-   * @throws {ConfigurationError} If the paymaster does not support `pm_supportedERC20Tokens`.
+   * @param {Erc7677Paymaster} paymaster - The paymaster client to query.
+   * @param {string} tokenAddress - The paymaster token's address, matched ignoring case.
+   * @returns {Promise<bigint>} The number of the token's base units worth 1 unit of the native coin (10^18 wei).
+   * @throws {ConfigurationError} If the paymaster replies that it does not support `pm_supportedERC20Tokens` (JSON-RPC error -32601).
    * @throws {ConfigurationError} If the paymaster gives no positive exchange rate for the token.
    */
   async _getTokenExchangeRate (paymaster, tokenAddress) {

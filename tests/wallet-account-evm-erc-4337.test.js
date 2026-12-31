@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import * as bip39 from 'bip39'
-import { AbiCoder, Contract, TypedDataEncoder, dataLength, dataSlice, hashMessage, keccak256, toUtf8Bytes } from 'ethers'
+import { AbiCoder, Contract, TypedDataEncoder, ZeroAddress, dataLength, dataSlice, hashMessage, keccak256, toUtf8Bytes } from 'ethers'
 import { DisposalError, InvalidSignerError, MaximumFeeExceededError, ProviderRequiredError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 import { PrivateKeySignerEvm, SeedSignerEvm } from '@tetherto/wdk-wallet-evm/signers'
 
@@ -885,14 +885,21 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
       const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
       const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
 
-      test('should not sign or send a sponsored transaction when the paymaster RPC returns no paymaster', async () => {
+      test.each([
+        ['no paymaster', null],
+        ['the zero address', ZeroAddress],
+        ['an empty hex string', '0x']
+      ])('should not sign or send a sponsored transaction when the paymaster RPC returns %s', async (_, paymaster) => {
         createPaymasterUserOperationMock.mockResolvedValue({
-          userOperation: { ...DUMMY_USER_OP, paymaster: undefined }
+          userOperation: { ...DUMMY_USER_OP, paymaster }
         })
 
-        await expect(account.sendTransaction({ to: ACCOUNT.address, value: 1, data: '0x' }))
-          .rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+        const promise = account.sendTransaction(TRANSACTION)
 
+        await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+
+        expect(signUserOperationWithSignersMock).not.toHaveBeenCalled()
         expect(sendUserOperationMock).not.toHaveBeenCalled()
       })
 

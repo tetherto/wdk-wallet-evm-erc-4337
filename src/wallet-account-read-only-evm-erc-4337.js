@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
+import { AbiCoder, Contract, Interface, TypedDataEncoder, ZeroAddress, concat, dataLength, dataSlice, getAddress, hashMessage, isAddress, isError, isHexString, verifyTypedData } from 'ethers'
 
 import { WalletAccountReadOnly, NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 
@@ -1190,6 +1190,19 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
     }
   }
 
+  /**
+   * Returns whether a user operation names a paymaster. A missing paymaster, `'0x'` and the zero address count as none.
+   *
+   * @private
+   * @param {UserOperationV7} userOp - The built or signed user operation to check.
+   * @returns {boolean} True if the user operation names a paymaster.
+   */
+  static _hasPaymaster (userOp) {
+    return Boolean(userOp.paymaster) &&
+      userOp.paymaster !== '0x' &&
+      userOp.paymaster.toLowerCase() !== ZeroAddress
+  }
+
   /** @private */
   static _findUserOperationOutcome (hash, receipt) {
     const { topicHash } = USER_OPERATION_EVENT_IFACE.getEvent('UserOperationEvent')
@@ -1278,7 +1291,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
 
     const sponsoredOp = result.userOperation
 
-    if (mode === PaymasterMode.SPONSORED && !sponsoredOp.paymaster) {
+    if (mode === PaymasterMode.SPONSORED && !WalletAccountReadOnlyEvmErc4337._hasPaymaster(sponsoredOp)) {
       throw new ConfigurationError('The paymaster RPC returned no paymaster for the sponsored user operation.')
     }
 

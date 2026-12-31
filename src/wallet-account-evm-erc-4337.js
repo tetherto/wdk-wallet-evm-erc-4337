@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { Contract, Interface, TypedDataEncoder, ZeroAddress, dataLength, dataSlice, getAddress, hashMessage, hexlify, isAddress, keccak256, randomBytes, toUtf8Bytes } from 'ethers'
+import { Contract, Interface, TypedDataEncoder, dataLength, dataSlice, getAddress, hashMessage, hexlify, isAddress, keccak256, randomBytes, toUtf8Bytes } from 'ethers'
 
 import { DisposalError, MaximumFeeExceededError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
 
@@ -964,11 +964,7 @@ export default class WalletAccountEvmErc4337 extends WalletAccountReadOnlyEvmErc
    * @returns {bigint} The fee, in the operation's paymaster-token units, `0n` if sponsored, or wei otherwise.
    */
   static _getSignedUserOperationFee (userOp, config) {
-    const hasPaymaster = Boolean(userOp.paymaster) &&
-      userOp.paymaster !== '0x' &&
-      userOp.paymaster.toLowerCase() !== ZeroAddress
-
-    if (!hasPaymaster) {
+    if (!WalletAccountReadOnlyEvmErc4337._hasPaymaster(userOp)) {
       return BigInt(calculateUserOperationMaxGasCost(userOp)) * FEE_TOLERANCE_COEFFICIENT / 100n
     }
 

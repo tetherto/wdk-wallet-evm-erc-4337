@@ -48,7 +48,7 @@ const ERC6492_MAGIC_BYTES = '0x' + '6492'.repeat(16)
 
 const ERC6492_WRAPPER_TYPES = ['address', 'bytes', 'bytes']
 
-const EXCHANGE_RATE_PRECISION = 10n ** 18n
+const JSON_RPC_METHOD_NOT_FOUND = -32601
 
 const PaymasterMode = {
   NATIVE: 'native',
@@ -1212,6 +1212,12 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       ? { token: config.paymasterToken.address }
       : { sponsorshipPolicyId: config.sponsorshipPolicyId }
 
+    // AbstractionKit quotes the token cost and adds the ERC-20 approval only for paymasters it recognizes,
+    // or when it is given the token's exchange rate.
+    if (mode === PaymasterMode.TOKEN && !WalletAccountReadOnlyEvmErc4337._detectProvider(config.paymasterUrl)) {
+      context.exchangeRate = await this._getTokenExchangeRate(erc7677, config.paymasterToken.address)
+    }
+
     const paymasterOverrides = { entrypoint: ENTRYPOINT_V7 }
     if (txOverrides.callGasLimit !== undefined) paymasterOverrides.callGasLimit = txOverrides.callGasLimit
     if (txOverrides.verificationGasLimit !== undefined) paymasterOverrides.verificationGasLimit = txOverrides.verificationGasLimit
@@ -1250,54 +1256,47 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       )
     }
 
-    let tokenQuote = result.tokenQuote
-
-    // AbstractionKit only quotes the token cost for paymasters it recognizes.
-    if (mode === PaymasterMode.TOKEN && !tokenQuote) {
-      const exchangeRate = await this._getTokenExchangeRate(config)
-      const gasCost = calculateUserOperationMaxGasCost(sponsoredOp)
-      const tokenCost = (gasCost * exchangeRate + (EXCHANGE_RATE_PRECISION - 1n)) / EXCHANGE_RATE_PRECISION
-
-      tokenQuote = { token: config.paymasterToken.address, exchangeRate, tokenCost }
-    }
-
-    return { userOp: sponsoredOp, tokenQuote }
+    return { userOp: sponsoredOp, tokenQuote: result.tokenQuote }
   }
 
-  /** @private */
-  async _getTokenExchangeRate (config) {
-    const tokenAddress = config.paymasterToken.address.toLowerCase()
-    const paymaster = this._getPaymaster(config.paymasterUrl, config.paymasterHeaders)
-
-    let exchangeRate, cause
+  /**
+   * Returns a paymaster's exchange rate for a token, read from its `pm_supportedERC20Tokens` response.
+   *
+   * @private
+   * @param {Erc7677Paymaster} paymaster - The paymaster.
+   * @param {string} tokenAddress - The token's address.
+   * @returns {Promise<bigint>} The number of the token's base units worth 1 ETH (10^18 wei).
+   * @throws {ConfigurationError} If the paymaster does not support `pm_supportedERC20Tokens`.
+   * @throws {ConfigurationError} If the paymaster gives no positive exchange rate for the token.
+   */
+  async _getTokenExchangeRate (paymaster, tokenAddress) {
+    let response, cause
 
     try {
-      if (WalletAccountReadOnlyEvmErc4337._detectProvider(config.paymasterUrl) === 'pimlico') {
-        const chainId = await this._getChainId()
-
-        const { quotes } = await paymaster.sendRPCRequest('pimlico_getTokenQuotes', [
-          { tokens: [config.paymasterToken.address] },
-          ENTRYPOINT_V7,
-          '0x' + chainId.toString(16)
-        ])
-
-        exchangeRate = quotes.find(({ token }) => token.toLowerCase() === tokenAddress)?.exchangeRate
-      } else {
-        const { tokens } = await paymaster.sendRPCRequest('pm_supportedERC20Tokens', [ENTRYPOINT_V7])
-
-        exchangeRate = tokens.find(({ address }) => address.toLowerCase() === tokenAddress)?.exchangeRate
-      }
+      response = await paymaster.sendRPCRequest('pm_supportedERC20Tokens', [ENTRYPOINT_V7])
     } catch (error) {
+      if (!(error instanceof AbstractionKitError) || error.errno !== JSON_RPC_METHOD_NOT_FOUND) {
+        throw error
+      }
+
       cause = error
     }
 
-    if (!exchangeRate || BigInt(exchangeRate) <= 0n) {
+    const token = response?.tokens?.find(({ address }) => address.toLowerCase() === tokenAddress.toLowerCase())
+
+    let exchangeRate = 0n
+
+    try {
+      exchangeRate = BigInt(token?.exchangeRate ?? 0)
+    } catch {}
+
+    if (exchangeRate <= 0n) {
       throw new ConfigurationError(
-        `The paymaster gave no exchange rate for the token ${config.paymasterToken.address}, so the fee cannot be quoted in it.`,
+        `The paymaster gave no exchange rate for the token ${tokenAddress}, so the fee cannot be quoted in it.`,
         { cause }
       )
     }
 
-    return BigInt(exchangeRate)
+    return exchangeRate
   }
 }

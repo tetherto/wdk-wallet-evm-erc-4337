@@ -127,10 +127,12 @@ const SPONSORED_CONFIG = {
   isSponsored: true
 }
 
+const RECOGNIZED_PAYMASTER_URL = 'https://api.pimlico.io/v2/1/rpc?apikey=dummy-key'
+
 const PAYMASTER_TOKEN_CONFIG = {
   provider: EIP1193_PROVIDER,
   bundlerUrl: 'https://dummy-bundler.url/',
-  paymasterUrl: 'https://dummy-paymaster.url/',
+  paymasterUrl: RECOGNIZED_PAYMASTER_URL,
   paymasterAddress: '0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402',
   paymasterToken: { address: USDT_MAINNET_ADDRESS },
   safeModulesVersion: '0.3.0'
@@ -883,18 +885,6 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
       const TRANSACTION = { to: ACCOUNT.address, value: 1, data: '0x' }
       const RECIPIENT = '0xa460AEbce0d3A4BecAd8ccf9D6D4861296c503Bd'
 
-      test('should compare the transaction max fee in token units when the paymaster returns no token quote', async () => {
-        sendRPCRequestMock.mockResolvedValue({ tokens: [{ address: PAYMASTER_TOKEN_CONFIG.paymasterToken.address, exchangeRate: '0x77359400' }] })
-        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
-
-        // 180_000 gas * 10 gwei at 2_000 tokens per ETH is 3_600_000, or 4_320_000 with the 20% tolerance.
-        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", { ...PAYMASTER_TOKEN_CONFIG, transactionMaxFee: 5_000_000n })
-
-        const { fee } = await pmAccount.sendTransaction({ to: ACCOUNT.address, value: 1, data: '0x' })
-
-        expect(fee).toBe(4_320_000n)
-      })
-
       test('should return the approved token fee when sending a signed user operation in token-paymaster mode', async () => {
         const tokenFee = 600_000n
         const baseCallData = actualAk.SafeAccountV0_3_0.createAccountCallDataSingleTransaction({
@@ -1005,6 +995,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
       })
 
       test('should not reuse a user operation quoted with a different paymaster url', async () => {
+        const OTHER_RECOGNIZED_PAYMASTER_URL = 'https://api.pimlico.io/v2/1/rpc?apikey=dummy-other-key'
         const OTHER_PAYMASTER_DATA = '0xdeadbeef'
 
         signUserOperationWithSignersMock.mockResolvedValue(DUMMY_OP_SIGNATURE)
@@ -1021,7 +1012,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", PAYMASTER_TOKEN_CONFIG)
 
-        await pmAccount.quoteSendTransaction(TRANSACTION, { paymasterUrl: 'https://dummy-other-paymaster.url' })
+        await pmAccount.quoteSendTransaction(TRANSACTION, { paymasterUrl: OTHER_RECOGNIZED_PAYMASTER_URL })
         const { hash } = await pmAccount.sendTransaction(TRANSACTION)
 
         expect(hash).toBe(DUMMY_USER_OP_HASH)
@@ -1060,6 +1051,29 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
           ...PAYMASTER_TOKEN_CONFIG,
+          transactionMaxFee: 600_000n
+        })
+
+        const { hash, fee } = await pmAccount.sendTransaction(TRANSACTION)
+
+        expect(hash).toBe(DUMMY_USER_OP_HASH)
+        expect(fee).toBe(600_000n)
+      })
+
+      test('should check the transaction max fee in token units with a paymaster abstractionkit does not recognize', async () => {
+        const UNRECOGNIZED_PAYMASTER_URL = 'https://dummy-paymaster.url/'
+
+        sendRPCRequestMock.mockResolvedValue({ tokens: [{ address: USDT_MAINNET_ADDRESS, exchangeRate: '0x77359400' }] })
+        sendUserOperationMock.mockResolvedValue(DUMMY_USER_OP_HASH)
+        // Like abstractionkit, quote the token cost of an unrecognized paymaster only when given the exchange rate.
+        createPaymasterUserOperationMock.mockImplementation(async (smartAccount, userOperation, bundlerRpc, context) => ({
+          userOperation: { ...DUMMY_USER_OP },
+          ...(context.exchangeRate === 2_000_000_000n && { tokenQuote: { tokenCost: 500_000n } })
+        }))
+
+        const pmAccount = new WalletAccountEvmErc4337(SEED_PHRASE, "0'/0/0", {
+          ...PAYMASTER_TOKEN_CONFIG,
+          paymasterUrl: UNRECOGNIZED_PAYMASTER_URL,
           transactionMaxFee: 600_000n
         })
 

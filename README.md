@@ -185,7 +185,7 @@ The `fee` returned by `quoteSendTransaction`, `quoteTransfer`, `sendTransaction`
 | Paymaster token | The paymaster's quoted token cost plus a 20% tolerance, an upper bound | Paymaster token base units |
 | Sponsored | `0n`, as the sponsor pays the gas | |
 
-If the paymaster provider is not recognized as Pimlico or Candide from its URL, no token quote is available and `fee` is the native gas ceiling plus a 20% tolerance, in wei.
+If the paymaster provider is not recognized as Pimlico or Candide from its URL, the wallet reads the token's exchange rate from the paymaster's `pm_supportedERC20Tokens` response. If the paymaster does not support that method, does not list the token, or gives no positive rate, paymaster token mode throws a `ConfigurationError`.
 
 For an already signed user operation passed to `quoteSendTransaction` or `sendTransaction`, `fee` is read from the operation itself: the approved paymaster token amount in paymaster token mode, `0n` when sponsored, and the native gas ceiling otherwise. If a paymaster token approval cannot be decoded from the operation, the value is the native gas ceiling in wei.
 

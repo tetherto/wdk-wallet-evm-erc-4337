@@ -38,7 +38,7 @@ import {
 
 import { ConfigurationError } from './errors.js'
 
-const USER_OPERATION_EVENT_ABI = new Interface([
+const USER_OPERATION_EVENT_IFACE = new Interface([
   'event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)'
 ])
 
@@ -549,7 +549,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
 
     const outcome = userOpReceipt
       ? { success: userOpReceipt.success, fee: userOpReceipt.actualGasCost }
-      : this._findUserOperationOutcome(hash, info.receipt)
+      : WalletAccountReadOnlyEvmErc4337._findUserOperationOutcome(hash, info.receipt)
 
     return {
       ...transaction,
@@ -557,23 +557,6 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       hash,
       userOperationReceipt: userOpReceipt
     }
-  }
-
-  /** @private */
-  _findUserOperationOutcome (hash, receipt) {
-    const entryPointAddress = ENTRYPOINT_V7
-    const { topicHash } = USER_OPERATION_EVENT_ABI.getEvent('UserOperationEvent')
-
-    const log = receipt?.logs?.find(({ address, topics }) =>
-      address.toLowerCase() === entryPointAddress.toLowerCase() &&
-      topics[0] === topicHash &&
-      topics[1].toLowerCase() === hash.toLowerCase())
-
-    if (!log) return {}
-
-    const { success, actualGasCost } = USER_OPERATION_EVENT_ABI.parseLog(log).args
-
-    return { success, fee: actualGasCost }
   }
 
   /**
@@ -1195,6 +1178,20 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       }
       throw error
     }
+  }
+
+  /** @private */
+  static _findUserOperationOutcome (hash, receipt) {
+    const { topicHash } = USER_OPERATION_EVENT_IFACE.getEvent('UserOperationEvent')
+
+    const log = receipt?.logs.find(({ address, topics }) =>
+      address.toLowerCase() === ENTRYPOINT_V7.toLowerCase() &&
+      topics[0] === topicHash &&
+      topics[1].toLowerCase() === hash.toLowerCase())
+
+    const event = log && USER_OPERATION_EVENT_IFACE.parseLog(log).args
+
+    return { success: event?.success, fee: event?.actualGasCost }
   }
 
   /** @private */

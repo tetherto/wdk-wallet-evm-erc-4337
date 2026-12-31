@@ -177,7 +177,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      */
     getTransactionReceipt(hash: string): Promise<EvmTransactionReceipt | null>;
     /**
-     * Returns a normalized, finality-based receipt for a user operation. Finality and confirmations come from the bundling transaction; `success` and `fee` come from the user operation.
+     * Returns a normalized, finality-based receipt for a user operation. Finality and confirmations come from the bundling transaction; `success` and `fee` come from the user operation: from its receipt, else from its `UserOperationEvent` in the bundling transaction. They are left unset if neither is available.
      *
      * @param {string} hash - The user operation hash.
      * @returns {Promise<TransactionReceipt & EvmErc4337TransactionDetails>} The normalized receipt.
@@ -190,7 +190,7 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
      *
      * @param {string} hash - The user operation hash.
      * @param {WaitForTransactionOptions} [options] - The wait options.
-     * @returns {Promise<TransactionReceipt & EvmErc4337TransactionDetails>} The terminal receipt: the finality target reached (inspect `success` to tell success from revert), or `dropped`.
+     * @returns {Promise<TransactionReceipt & EvmErc4337TransactionDetails>} The terminal receipt: the finality target reached (inspect `success` to tell success from revert; if it is not set, the outcome is unknown), or `dropped`.
      * @throws {TimeoutError} If the target is not reached before the timeout.
      */
     waitForTransaction(hash: string, options?: WaitForTransactionOptions): Promise<TransactionReceipt & EvmErc4337TransactionDetails>;

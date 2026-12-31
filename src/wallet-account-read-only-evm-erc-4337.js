@@ -48,6 +48,8 @@ const ERC6492_MAGIC_BYTES = '0x' + '6492'.repeat(16)
 
 const ERC6492_WRAPPER_TYPES = ['address', 'bytes', 'bytes']
 
+const JSON_RPC_METHOD_NOT_FOUND = -32601
+
 const PaymasterMode = {
   NATIVE: 'native',
   SPONSORED: 'sponsored',
@@ -430,6 +432,8 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<Omit<TransactionResult, 'hash'>>} The transaction's quotes. Its `fee` is an upper bound (the quoted cost plus a 20% tolerance), not the cost paid.
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide replies that it does not support `pm_supportedERC20Tokens`.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide gives no positive exchange rate for the token.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
@@ -470,6 +474,8 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {Partial<EvmErc4337WalletPaymasterTokenConfig | EvmErc4337WalletSponsorshipPolicyConfig | EvmErc4337WalletNativeCoinsConfig>} [config] - If set, overrides the given configuration options.
    * @returns {Promise<Omit<TransferResult, 'hash'>>} The transfer's quotes. Its `fee` is an upper bound (the quoted cost plus a 20% tolerance), not the cost paid.
    * @throws {ConfigurationError} If the override `config` is invalid or has missing required fields.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide replies that it does not support `pm_supportedERC20Tokens`.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide gives no positive exchange rate for the token.
    * @throws {ConfigurationError} If, in token mode, the configured `paymasterAddress` does not match the paymaster address returned by the paymaster RPC. This guards against the auto-generated ERC-20 approval targeting an unexpected paymaster contract.
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
@@ -1047,6 +1053,8 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {EvmErc4337GasOverrides & Nonce} [txOverrides] - Optional UserOperationV7 gas overrides extracted from the input transaction(s), plus an optional explicit lane `nonce`.
    * @returns {Promise<BuiltUserOperation>} The built operation, signing context, and (in token mode) the paymaster quote.
    * @throws {ConfigurationError} If the account was created from a safe address that is not deployed.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide replies that it does not support `pm_supportedERC20Tokens`.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide gives no positive exchange rate for the token.
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async _buildUserOperation (calls, config, txOverrides = {}) {
@@ -1144,6 +1152,8 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
    * @param {Omit<EvmErc4337WalletConfig, 'transferMaxFee' | 'transactionMaxFee'>} config - The wallet configuration to use for the build.
    * @returns {Promise<BuiltUserOperation & Omit<TransactionResult, 'hash'>>} The built operation plus its raw fee (no tolerance buffer applied).
    * @throws {TransactionError} If the token paymaster reports AA50 (account does not hold the paymaster token).
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide replies that it does not support `pm_supportedERC20Tokens`.
+   * @throws {ConfigurationError} If, in token mode, a paymaster not recognized as Pimlico or Candide gives no positive exchange rate for the token.
    * @throws {AbstractionKitError} If, in token mode, the paymaster's final response raises the token cost above the fee the operation approves to the paymaster.
    */
   async _getUserOperationGasCost (txs, config) {
@@ -1208,6 +1218,12 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
       ? { token: config.paymasterToken.address }
       : { sponsorshipPolicyId: config.sponsorshipPolicyId }
 
+    // AbstractionKit quotes the token cost and adds the ERC-20 approval only for paymasters it recognizes,
+    // or when it is given the token's exchange rate.
+    if (mode === PaymasterMode.TOKEN && !WalletAccountReadOnlyEvmErc4337._detectProvider(config.paymasterUrl)) {
+      context.exchangeRate = await this._getTokenExchangeRate(erc7677, config.paymasterToken.address)
+    }
+
     const paymasterOverrides = { entrypoint: ENTRYPOINT_V7 }
     if (txOverrides.callGasLimit !== undefined) paymasterOverrides.callGasLimit = txOverrides.callGasLimit
     if (txOverrides.verificationGasLimit !== undefined) paymasterOverrides.verificationGasLimit = txOverrides.verificationGasLimit
@@ -1247,5 +1263,46 @@ export default class WalletAccountReadOnlyEvmErc4337 extends WalletAccountReadOn
     }
 
     return { userOp: sponsoredOp, tokenQuote: result.tokenQuote }
+  }
+
+  /**
+   * Returns a paymaster's exchange rate for a token, read from its `pm_supportedERC20Tokens` response.
+   *
+   * @private
+   * @param {Erc7677Paymaster} paymaster - The paymaster client to query.
+   * @param {string} tokenAddress - The paymaster token's address, matched ignoring case.
+   * @returns {Promise<bigint>} The number of the token's base units worth 1 unit of the native coin (10^18 wei).
+   * @throws {ConfigurationError} If the paymaster replies that it does not support `pm_supportedERC20Tokens` (JSON-RPC error -32601).
+   * @throws {ConfigurationError} If the paymaster gives no positive exchange rate for the token.
+   */
+  async _getTokenExchangeRate (paymaster, tokenAddress) {
+    let response, cause
+
+    try {
+      response = await paymaster.sendRPCRequest('pm_supportedERC20Tokens', [ENTRYPOINT_V7])
+    } catch (error) {
+      if (!(error instanceof AbstractionKitError) || error.errno !== JSON_RPC_METHOD_NOT_FOUND) {
+        throw error
+      }
+
+      cause = error
+    }
+
+    const token = response?.tokens?.find(({ address }) => address.toLowerCase() === tokenAddress.toLowerCase())
+
+    let exchangeRate = 0n
+
+    try {
+      exchangeRate = BigInt(token?.exchangeRate ?? 0)
+    } catch {}
+
+    if (exchangeRate <= 0n) {
+      throw new ConfigurationError(
+        `The paymaster gave no exchange rate for the token ${tokenAddress}, so the fee cannot be quoted in it.`,
+        { cause }
+      )
+    }
+
+    return exchangeRate
   }
 }

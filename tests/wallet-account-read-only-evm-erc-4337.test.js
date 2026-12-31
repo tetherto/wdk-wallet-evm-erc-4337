@@ -162,10 +162,12 @@ const SPONSORED_CONFIG = {
   isSponsored: true
 }
 
+const RECOGNIZED_PAYMASTER_URL = 'https://api.pimlico.io/v2/1/rpc?apikey=dummy-key'
+
 const PAYMASTER_TOKEN_CONFIG = {
   provider: EIP1193_PROVIDER,
   bundlerUrl: 'https://dummy-bundler.url/',
-  paymasterUrl: 'https://dummy-paymaster.url/',
+  paymasterUrl: RECOGNIZED_PAYMASTER_URL,
   paymasterAddress: '0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402',
   paymasterToken: { address: TOKEN_ADDRESS },
   safeModulesVersion: '0.3.0'
@@ -513,6 +515,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
         )
         expect(createPaymasterUserOperationMock).toHaveBeenCalledTimes(1)
+        expect(sendRPCRequestMock).not.toHaveBeenCalled()
       })
 
       test('should quote a batch of transactions in a single user operation', async () => {
@@ -663,6 +666,79 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         await expect(pmAccount.quoteSendTransaction(TRANSACTION))
           .rejects.toThrow(/paymasterAddress mismatch.*0x1111111111111111111111111111111111111111/)
+      })
+
+      describe('with a token paymaster that abstractionkit does not recognize', () => {
+        const UNRECOGNIZED_PAYMASTER_URL = 'https://dummy-paymaster.url/'
+
+        const EXPECTED_ERROR_MESSAGE = `The paymaster gave no exchange rate for the token ${TOKEN_ADDRESS}, so the fee cannot be quoted in it.`
+
+        test('should quote the fee in the paymaster token from the paymaster\'s exchange rate', async () => {
+          sendRPCRequestMock.mockResolvedValue({
+            tokens: [
+              { address: SPENDER, exchangeRate: '0x1' },
+              { address: TOKEN_ADDRESS.toLowerCase(), exchangeRate: '0x77359400' }
+            ]
+          })
+          createPaymasterUserOperationMock.mockResolvedValue({
+            userOperation: { ...DUMMY_USER_OP },
+            tokenQuote: { tokenCost: 500_000n }
+          })
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          const { fee } = await pmAccount.quoteSendTransaction(TRANSACTION)
+
+          expect(fee).toBe(600_000n)
+          expect(sendRPCRequestMock).toHaveBeenCalledWith('pm_supportedERC20Tokens', [actualAk.ENTRYPOINT_V7])
+          expect(createPaymasterUserOperationMock).toHaveBeenCalledWith(
+            SafeAccountMock.mock.results[0].value,
+            { ...DUMMY_USER_OP },
+            new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
+            { token: TOKEN_ADDRESS, exchangeRate: 2_000_000_000n },
+            { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
+          )
+        })
+
+        test.each([
+          ['does not list the token', { tokens: [] }],
+          ['gives a zero rate', { tokens: [{ address: TOKEN_ADDRESS, exchangeRate: '0x0' }] }],
+          ['gives a rate that is not a number', { tokens: [{ address: TOKEN_ADDRESS, exchangeRate: 'dummy-rate' }] }]
+        ])('should throw if the paymaster %s', async (_, response) => {
+          sendRPCRequestMock.mockResolvedValue(response)
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          const promise = pmAccount.quoteSendTransaction(TRANSACTION)
+
+          await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+          await expect(promise).rejects.toMatchObject({ message: EXPECTED_ERROR_MESSAGE })
+          expect(sendRPCRequestMock).toHaveBeenCalledWith('pm_supportedERC20Tokens', [actualAk.ENTRYPOINT_V7])
+          expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
+        })
+
+        test('should throw if the paymaster does not support pm_supportedERC20Tokens', async () => {
+          const error = new actualAk.AbstractionKitError('PAYMASTER_ERROR', 'sendRPCRequest(pm_supportedERC20Tokens) failed', { errno: -32601 })
+
+          sendRPCRequestMock.mockRejectedValue(error)
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          const promise = pmAccount.quoteSendTransaction(TRANSACTION)
+
+          await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+          await expect(promise).rejects.toMatchObject({ message: EXPECTED_ERROR_MESSAGE, cause: error })
+        })
+
+        test('should propagate any other failure of the exchange rate request', async () => {
+          const error = new actualAk.AbstractionKitError('PAYMASTER_ERROR', 'sendRPCRequest(pm_supportedERC20Tokens) failed', { errno: -32001 })
+
+          sendRPCRequestMock.mockRejectedValue(error)
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          await expect(pmAccount.quoteSendTransaction(TRANSACTION)).rejects.toBe(error)
+        })
       })
 
       test('should throw when the paymaster RPC returns no paymaster address', async () => {

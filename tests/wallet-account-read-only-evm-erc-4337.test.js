@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
-import { AbiCoder, Contract, Interface, TypedDataEncoder, concat, hashMessage } from 'ethers'
+import { AbiCoder, Contract, Interface, TypedDataEncoder, ZeroAddress, concat, hashMessage } from 'ethers'
 import { NoSuchElementError, ProviderRequiredError, TransactionError, TransactionErrorReason, UnsupportedOperationError, ValueError, WdkError } from '@tetherto/wdk-wallet'
 
 const actualWalletEvm = await import('@tetherto/wdk-wallet-evm')
@@ -106,8 +106,8 @@ const DUMMY_EVM_TX_INFO = {
   hash: DUMMY_TX_HASH,
   finality: 'confirmed',
   success: true,
-  block: '0x' + '22'.repeat(32),
-  fee: 21_000n * 2_000_000_000n,
+  block: 12345,
+  fee: 21_000n * 3_000_000_000n,
   confirmations: 3,
   receipt: DUMMY_TX_RECEIPT
 }
@@ -162,10 +162,12 @@ const SPONSORED_CONFIG = {
   isSponsored: true
 }
 
+const RECOGNIZED_PAYMASTER_URL = 'https://api.pimlico.io/v2/1/rpc?apikey=dummy-key'
+
 const PAYMASTER_TOKEN_CONFIG = {
   provider: EIP1193_PROVIDER,
   bundlerUrl: 'https://dummy-bundler.url/',
-  paymasterUrl: 'https://dummy-paymaster.url/',
+  paymasterUrl: RECOGNIZED_PAYMASTER_URL,
   paymasterAddress: '0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402',
   paymasterToken: { address: TOKEN_ADDRESS },
   safeModulesVersion: '0.3.0'
@@ -513,6 +515,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
           { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
         )
         expect(createPaymasterUserOperationMock).toHaveBeenCalledTimes(1)
+        expect(sendRPCRequestMock).not.toHaveBeenCalled()
       })
 
       test('should quote a batch of transactions in a single user operation', async () => {
@@ -663,6 +666,79 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         await expect(pmAccount.quoteSendTransaction(TRANSACTION))
           .rejects.toThrow(/paymasterAddress mismatch.*0x1111111111111111111111111111111111111111/)
+      })
+
+      describe('with a token paymaster that abstractionkit does not recognize', () => {
+        const UNRECOGNIZED_PAYMASTER_URL = 'https://dummy-paymaster.url/'
+
+        const EXPECTED_ERROR_MESSAGE = `The paymaster gave no exchange rate for the token ${TOKEN_ADDRESS}, so the fee cannot be quoted in it.`
+
+        test('should quote the fee in the paymaster token from the paymaster\'s exchange rate', async () => {
+          sendRPCRequestMock.mockResolvedValue({
+            tokens: [
+              { address: SPENDER, exchangeRate: '0x1' },
+              { address: TOKEN_ADDRESS.toLowerCase(), exchangeRate: '0x77359400' }
+            ]
+          })
+          createPaymasterUserOperationMock.mockResolvedValue({
+            userOperation: { ...DUMMY_USER_OP },
+            tokenQuote: { tokenCost: 500_000n }
+          })
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          const { fee } = await pmAccount.quoteSendTransaction(TRANSACTION)
+
+          expect(fee).toBe(600_000n)
+          expect(sendRPCRequestMock).toHaveBeenCalledWith('pm_supportedERC20Tokens', [actualAk.ENTRYPOINT_V7])
+          expect(createPaymasterUserOperationMock).toHaveBeenCalledWith(
+            SafeAccountMock.mock.results[0].value,
+            { ...DUMMY_USER_OP },
+            new actualAk.HttpTransport(PAYMASTER_TOKEN_CONFIG.bundlerUrl, {}),
+            { token: TOKEN_ADDRESS, exchangeRate: 2_000_000_000n },
+            { entrypoint: actualAk.ENTRYPOINT_V7, approveAmountPercentageMultiplier: 20 }
+          )
+        })
+
+        test.each([
+          ['does not list the token', { tokens: [] }],
+          ['gives a zero rate', { tokens: [{ address: TOKEN_ADDRESS, exchangeRate: '0x0' }] }],
+          ['gives a rate that is not a number', { tokens: [{ address: TOKEN_ADDRESS, exchangeRate: 'dummy-rate' }] }]
+        ])('should throw if the paymaster %s', async (_, response) => {
+          sendRPCRequestMock.mockResolvedValue(response)
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          const promise = pmAccount.quoteSendTransaction(TRANSACTION)
+
+          await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+          await expect(promise).rejects.toMatchObject({ message: EXPECTED_ERROR_MESSAGE })
+          expect(sendRPCRequestMock).toHaveBeenCalledWith('pm_supportedERC20Tokens', [actualAk.ENTRYPOINT_V7])
+          expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
+        })
+
+        test('should throw if the paymaster does not support pm_supportedERC20Tokens', async () => {
+          const error = new actualAk.AbstractionKitError('PAYMASTER_ERROR', 'sendRPCRequest(pm_supportedERC20Tokens) failed', { errno: -32601 })
+
+          sendRPCRequestMock.mockRejectedValue(error)
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          const promise = pmAccount.quoteSendTransaction(TRANSACTION)
+
+          await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
+          await expect(promise).rejects.toMatchObject({ message: EXPECTED_ERROR_MESSAGE, cause: error })
+        })
+
+        test('should propagate any other failure of the exchange rate request', async () => {
+          const error = new actualAk.AbstractionKitError('PAYMASTER_ERROR', 'sendRPCRequest(pm_supportedERC20Tokens) failed', { errno: -32001 })
+
+          sendRPCRequestMock.mockRejectedValue(error)
+
+          const pmAccount = new WalletAccountReadOnlyEvmErc4337(OWNER_ADDRESS, { ...PAYMASTER_TOKEN_CONFIG, paymasterUrl: UNRECOGNIZED_PAYMASTER_URL })
+
+          await expect(pmAccount.quoteSendTransaction(TRANSACTION)).rejects.toBe(error)
+        })
       })
 
       test('should throw when the paymaster RPC returns no paymaster address', async () => {
@@ -900,16 +976,93 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
         expect(info.success).toBe(false)
       })
 
-      test('falls back to the tx success and fee when the user operation receipt is missing', async () => {
+      const userOperationEventLog = ({ address = actualAk.ENTRYPOINT_V7, userOpHash = DUMMY_USER_OP_HASH, success = false } = {}) => {
+        const abi = new Interface(['event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)'])
+
+        return {
+          address,
+          ...abi.encodeEventLog('UserOperationEvent', [userOpHash, ZeroAddress, ZeroAddress, 0n, success, 42n, 21_000n])
+        }
+      }
+
+      const mockMissingReceipt = (logs) => {
         getUserOperationByHashMock.mockResolvedValue({ transactionHash: DUMMY_TX_HASH })
         getUserOperationReceiptMock.mockResolvedValue(null)
-        evmGetTransactionMock.mockResolvedValue({ ...DUMMY_EVM_TX_INFO })
+        evmGetTransactionMock.mockResolvedValue({ ...DUMMY_EVM_TX_INFO, receipt: { ...DUMMY_TX_RECEIPT, logs } })
+      }
+
+      test.each([true, false])('takes success (%s) and fee from the UserOperationEvent when the user operation receipt is missing', async (success) => {
+        const logs = [userOperationEventLog({ success })]
+
+        mockMissingReceipt(logs)
 
         const info = await account.getTransaction(DUMMY_USER_OP_HASH)
 
-        expect(info.success).toBe(DUMMY_EVM_TX_INFO.success)
-        expect(info.fee).toBe(DUMMY_EVM_TX_INFO.fee)
-        expect(info.userOperationReceipt).toBe(null)
+        expect(info).toEqual({
+          hash: DUMMY_USER_OP_HASH,
+          finality: 'confirmed',
+          success,
+          block: DUMMY_EVM_TX_INFO.block,
+          fee: 42n,
+          confirmations: 3,
+          receipt: { ...DUMMY_TX_RECEIPT, logs },
+          userOperationReceipt: null
+        })
+        expect(getUserOperationByHashMock).toHaveBeenCalledWith(DUMMY_USER_OP_HASH)
+        expect(getUserOperationReceiptMock).toHaveBeenCalledWith(DUMMY_USER_OP_HASH)
+        expect(evmGetTransactionMock).toHaveBeenCalledWith(DUMMY_TX_HASH)
+      })
+
+      test('finds the UserOperationEvent when the given hash is upper case', async () => {
+        mockMissingReceipt([userOperationEventLog({ success: true })])
+
+        const info = await account.getTransaction('0x' + DUMMY_USER_OP_HASH.slice(2).toUpperCase())
+
+        expect(info.success).toBe(true)
+        expect(info.fee).toBe(42n)
+      })
+
+      test.each([
+        ['there is no UserOperationEvent', []],
+        ['the event is for another user operation', [userOperationEventLog({ userOpHash: DUMMY_TX_HASH })]],
+        ['the event was not emitted by the EntryPoint', [userOperationEventLog({ address: ZeroAddress })]]
+      ])('leaves success and fee unset when the receipt is missing and %s', async (_, logs) => {
+        mockMissingReceipt(logs)
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info.finality).toBe('confirmed')
+        expect(info.success).toBeUndefined()
+        expect(info.fee).toBeUndefined()
+      })
+
+      test('ignores the other events of the bundling transaction', async () => {
+        const abi = new Interface([
+          'event BeforeExecution()',
+          'event UserOperationRevertReason(bytes32 indexed userOpHash, address indexed sender, uint256 nonce, bytes revertReason)'
+        ])
+
+        mockMissingReceipt([
+          { address: actualAk.ENTRYPOINT_V7, ...abi.encodeEventLog('BeforeExecution', []) },
+          userOperationEventLog({ userOpHash: DUMMY_TX_HASH, success: true }),
+          { address: actualAk.ENTRYPOINT_V7, ...abi.encodeEventLog('UserOperationRevertReason', [DUMMY_USER_OP_HASH, ZeroAddress, 0n, '0x']) },
+          userOperationEventLog({ success: false })
+        ])
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info.success).toBe(false)
+        expect(info.fee).toBe(42n)
+      })
+
+      test('leaves success and fee unset while the bundling transaction is pending', async () => {
+        getUserOperationByHashMock.mockResolvedValue({ transactionHash: DUMMY_TX_HASH })
+        getUserOperationReceiptMock.mockResolvedValue(null)
+        evmGetTransactionMock.mockResolvedValue({ hash: DUMMY_TX_HASH, finality: 'pending', confirmations: 0, receipt: null })
+
+        const info = await account.getTransaction(DUMMY_USER_OP_HASH)
+
+        expect(info).toEqual({ hash: DUMMY_USER_OP_HASH, finality: 'pending', confirmations: 0, receipt: null, userOperationReceipt: null })
       })
 
       test('returns pending when the user operation is known but not yet mined', async () => {

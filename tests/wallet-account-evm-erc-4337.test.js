@@ -1081,6 +1081,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
         expect(hash).toBe(DUMMY_USER_OP_HASH)
         expect(fee).toBe(600_000n)
+        expect(sendRPCRequestMock).toHaveBeenCalledWith('pm_supportedERC20Tokens', [actualAk.ENTRYPOINT_V7])
       })
 
       test('should keep the account transaction max fee when the call sets it to undefined', async () => {

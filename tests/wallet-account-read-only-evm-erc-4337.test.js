@@ -713,6 +713,7 @@ describe('@tetherto/wdk-wallet-evm-erc-4337', () => {
 
           await expect(promise).rejects.toBeInstanceOf(ConfigurationError)
           await expect(promise).rejects.toMatchObject({ message: EXPECTED_ERROR_MESSAGE })
+          expect(sendRPCRequestMock).toHaveBeenCalledWith('pm_supportedERC20Tokens', [actualAk.ENTRYPOINT_V7])
           expect(createPaymasterUserOperationMock).not.toHaveBeenCalled()
         })
 
